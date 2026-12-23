@@ -92,6 +92,15 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID"
           APP="$RUNNER_TEMP/build/Build/Products/Release/Runner Keeper.app"
           codesign --verify --deep --strict "$APP"
+          # Runner Keeper also runs on Intel Macs, so the app must hold both architectures.
+          ARCHS_FOUND="$(lipo -archs "$APP/Contents/MacOS/Runner Keeper")"
+          echo "Architectures: $ARCHS_FOUND"
+          for arch in arm64 x86_64; do
+            if [[ " $ARCHS_FOUND " != *" $arch "* ]]; then
+              echo "::error::The app is missing $arch"
+              exit 1
+            fi
+          done
           echo "APP=$APP" >> "$GITHUB_ENV"
 
       # Notarized with the organization's App Store Connect API key.

@@ -70,8 +70,12 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
   `launchctl` on other jobs or reading runner folders. That's why there's no
   TestFlight or App Store workflow, and `developer-id-release.yml` is
   repo-specific.
-- macOS 27, Apple silicon only, per the shared rules. The organization's Intel
-  Macs can't run macOS 27.
+- macOS 26 is the deployment target, not 27, so Runner Keeper runs on Intel
+  runner Macs too: macOS 27 doesn't run on Intel. Release builds are universal
+  (arm64 and x86_64), and `developer-id-release.yml` checks both are in the
+  app. Ask Donavan before raising the target.
+- Nothing in the app may assume Apple silicon: no arm64-only code paths, and
+  anything that downloads a runner picks the build for the Mac's own chip.
 - Runner Keeper never edits a runner's plist or configuration. It only
   installs a service with the runner's own `svc.sh`, when the person asks.
 - The GitHub token lives only in the keychain and is only sent to the

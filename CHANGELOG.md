@@ -22,5 +22,6 @@ First release.
   attention.
 - Runner folders added by hand, with Install as Service.
 - Launch at Login.
+- Runs on Macs with Apple silicon or an Intel processor, on macOS 26 or later.
 
 [0.1.0]: https://github.com/BisMan-Catholic/RunnerKeeper/releases/tag/v0.1.0

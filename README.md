@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/BisMan-Catholic/RunnerKeeper/actions/workflows/build.yml"><img src="https://github.com/BisMan-Catholic/RunnerKeeper/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <a href="https://github.com/BisMan-Catholic/RunnerKeeper/actions/workflows/validate.yml"><img src="https://github.com/BisMan-Catholic/RunnerKeeper/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
-  <img src="https://img.shields.io/badge/macOS-27%2B-blue" alt="macOS 27+">
+  <img src="https://img.shields.io/badge/macOS-26%2B-blue" alt="macOS 26+">
   <img src="https://img.shields.io/badge/price-free-brightgreen" alt="Free">
   <img src="https://img.shields.io/badge/data%20collected-none-brightgreen" alt="Data Not Collected">
 </p>
@@ -84,7 +84,7 @@ There are no analytics, ads or third-party SDKs. Read the full
 
 ## Requirements
 
-- A Mac with Apple silicon and macOS 27 or later
+- A Mac with Apple silicon or an Intel processor, and macOS 26 or later
 - GitHub Actions runners installed as services with `svc.sh`
 
 ## Support

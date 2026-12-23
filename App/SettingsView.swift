@@ -44,9 +44,9 @@ struct SettingsView: View {
                 Text("""
                 With a token, Runner Keeper also asks GitHub whether each runner is online, and \
                 restarts one that's running on this Mac but offline on GitHub. Use a fine-grained \
-                token with the organization permission Self-hosted runners: Read (or, for a \
-                repository's runners, Administration: Read). The token stays in your keychain and \
-                is only sent to GitHub.
+                token with the organization permission Self-hosted runners: Read, or Read and \
+                write to install and remove runners from Runner Keeper (for a repository's \
+                runners, Administration). The token stays in your keychain and is only sent to GitHub.
                 """)
             }
 

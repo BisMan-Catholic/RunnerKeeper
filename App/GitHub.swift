@@ -37,6 +37,37 @@ struct GitHubClient: Sendable {
         }
         return GitHubRunnerList(totalCount: all.count, runners: all)
     }
+
+    /// The latest release of the runner itself, from github.com.
+    func latestRunnerRelease() async throws -> RunnerRelease {
+        guard let url = URL(string: "https://api.github.com/repos/actions/runner/releases/latest") else {
+            throw GitHubFailure.invalidResponse
+        }
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw GitHubFailure.invalidResponse }
+        if let failure = GitHubFailure(statusCode: http.statusCode) { throw failure }
+        return try RunnerRelease.decode(data)
+    }
+
+    /// A registration or removal token: `POST` to a scope's `registrationTokenPath` or
+    /// `removeTokenPath`. Needs the token permission "Self-hosted runners: Read and write".
+    func runnerToken(path: String, apiBase: URL) async throws -> String {
+        var request = URLRequest(url: apiBase.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw GitHubFailure.invalidResponse }
+        let status = http.statusCode == 201 ? 200 : http.statusCode
+        if let failure = GitHubFailure(statusCode: status) { throw failure }
+        return try JSONDecoder().decode(RunnerToken.self, from: data).token
+    }
 }
 
 /// Keeps the GitHub token in the login keychain, never in the app's settings.

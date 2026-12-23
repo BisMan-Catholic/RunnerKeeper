@@ -37,6 +37,14 @@ runner's service, and says why it stopped. It waits longer between each try,
 and pauses after six restarts in an hour so a broken runner doesn't restart
 forever.
 
+### Installs runners
+**Install Runner…** downloads the latest official runner for the Mac's chip,
+checks it against the SHA-256 in GitHub's release notes, registers it with your
+organization or repository, and installs it as a service, in its own folder
+under `~/Library/RunnerKeeper/Runners`. Pick its name, extra labels and runner
+group. **Remove Runner…** undoes it: it removes the service and the
+registration on GitHub, and moves the folder to the Trash.
+
 ### Checks with GitHub
 With a GitHub token, it also asks GitHub whether each runner is online, and
 restarts one that's running on the Mac but has shown as offline on GitHub for
@@ -61,13 +69,13 @@ away.
 
 ## Getting started
 
-1. Install each runner as a service, from its folder:
-   `./svc.sh install && ./svc.sh start`.
-2. Open Runner Keeper and turn on **Launch at Login** in its menu.
-3. Optional: in **Settings…**, add a GitHub token so it can check GitHub too.
-   Use a fine-grained token with the organization permission
-   **Self-hosted runners: Read** (or **Administration: Read** for a
-   repository's runners).
+1. Open Runner Keeper and turn on **Launch at Login** in its menu.
+2. In **Settings…**, add a GitHub token. Use a fine-grained token with the
+   organization permission **Self-hosted runners**: **Read** lets Runner
+   Keeper check GitHub, and **Read and write** also lets it install and remove
+   runners. For a repository's runners, use **Administration** instead.
+3. Choose **Install Runner…**, or keep runners you installed yourself with
+   `./svc.sh install && ./svc.sh start`: Runner Keeper finds those too.
 4. Fix anything the menu warns about, such as turning on automatic login.
 
 To stop a runner yourself, use **Stop and Leave Stopped** in its menu, or turn

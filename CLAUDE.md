@@ -12,7 +12,8 @@ Built with XcodeGen. Read this before changing anything.
   `.xcodeproj` is generated and not committed.
 - `App/`: the app. `RunnerMonitor` runs the checks and acts on them;
   `System.swift` wraps `launchctl`, `libproc`, `pmset`/`fdesetup` and the
-  runner's files; `GitHub.swift` has the API client and the keychain token.
+  runner's files; `GitHub.swift` has the API client and the keychain token;
+  `RunnerInstaller` and `InstallRunnerView` install and remove runners.
 - `Packages/RunnerKeeperCore/`: everything that needs no AppKit (service
   plists, `.runner`, `launchctl print`, the service log, `pmset`, GitHub's
   runner list, and `RunnerWatchdog`, the restart rules). Its tests run on
@@ -76,8 +77,14 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
   app. Ask Donavan before raising the target.
 - Nothing in the app may assume Apple silicon: no arm64-only code paths, and
   anything that downloads a runner picks the build for the Mac's own chip.
-- Runner Keeper never edits a runner's plist or configuration. It only
-  installs a service with the runner's own `svc.sh`, when the person asks.
+- Runner Keeper never edits a runner's plist or configuration. It installs a
+  service only with the runner's own `svc.sh`, when the person asks.
+- Install Runner puts each runner in `~/Library/RunnerKeeper/Runners/<name>`
+  (no spaces, since some build scripts break on them). It installs only a
+  download whose SHA-256 matches the `<!-- BEGIN SHA <platform> -->` line in
+  the release notes, served from `github.com/actions/runner/releases`. It never
+  passes `--replace`, so it can't take over another runner's registration.
+- Remove Runner is offered only for runners in that folder, and asks first.
 - The GitHub token lives only in the keychain and is only sent to the
   runner's own GitHub API host.
 

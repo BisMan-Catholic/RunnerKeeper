@@ -20,6 +20,9 @@ First release.
   up after a power failure.
 - Notifications when a runner goes offline, is restarted, comes back or needs
   attention.
+- Install Runner, which downloads the official runner for the Mac's chip,
+  checks its SHA-256, registers it and installs its service, and Remove
+  Runner for runners it installed.
 - Runner folders added by hand, with Install as Service.
 - Launch at Login.
 - Runs on Macs with Apple silicon or an Intel processor, on macOS 26 or later.

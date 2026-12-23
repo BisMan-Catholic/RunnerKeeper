@@ -21,6 +21,11 @@ struct RunnerKeeperApp: App {
         Settings {
             SettingsView(monitor: .shared, settings: .shared)
         }
+
+        Window("Install Runner", id: "install-runner") {
+            InstallRunnerView(installer: .shared, monitor: .shared)
+        }
+        .windowResizability(.contentSize)
     }
 }
 
@@ -45,12 +50,13 @@ private struct RunnerMenu: View {
     let monitor: RunnerMonitor
     @Bindable var settings: AppSettings
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Text(summary)
 
         if monitor.runners.isEmpty {
-            Text("Install a runner as a service with svc.sh, or add its folder below.")
+            Text("Install a runner below, or add the folder of one you set up with svc.sh.")
         }
 
         ForEach(monitor.runners) { runner in
@@ -100,6 +106,10 @@ private struct RunnerMenu: View {
 
         Button("Check Now") { Task { await monitor.check() } }
             .keyboardShortcut("r")
+        Button("Install Runner…") {
+            NSApp.activate()
+            openWindow(id: "install-runner")
+        }
         Button("Add Runner Folder…") { monitor.addFolder() }
         SettingsLink { Text("Settings…") }
             .keyboardShortcut(",")
@@ -182,9 +192,29 @@ private struct RunnerSubmenu: View {
             Button("Show Runner Folder in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: runner.root)])
             }
+            if RunnerInstaller.manages(runner.root) {
+                Divider()
+                Button("Remove Runner…") { confirmRemoval() }
+                    .disabled(RunnerInstaller.shared.isWorking)
+            }
         } label: {
             Label("\(runner.name) · \(runner.health.title)", systemImage: symbol)
         }
+    }
+
+    /// Removing unregisters the runner on GitHub and moves its folder to the Trash, so ask first.
+    private func confirmRemoval() {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Remove \(runner.name)?"
+        alert.informativeText = "Runner Keeper stops its service, removes its registration from GitHub "
+            + "and moves its folder to the Trash. A job it's running is cancelled."
+        alert.addButton(withTitle: "Remove Runner")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let runner = runner
+        Task { await RunnerInstaller.shared.remove(runner) }
     }
 
     private var symbol: String {

@@ -11,7 +11,7 @@ Runner Keeper doesn't collect, store or share any of your data with the develope
 - **The runners' launchd services**, through `launchctl`, to see whether they're running and to start them again.
 - **Running processes**, to see whether each runner's process is running.
 - **Power and login settings**, read with `pmset` and `fdesetup` and from the login window's settings, to warn about settings that keep runners from coming back.
-- **GitHub**, only if you add a token: Runner Keeper sends the token to GitHub's API to read your runners' status. Nothing else is sent.
+- **GitHub**, only if you add a token: Runner Keeper sends the token to GitHub's API to read your runners' status, and, when you install or remove a runner, to get the one-time token that registers or removes it. When you install a runner, it downloads the runner from GitHub's own releases. Nothing else is sent.
 
 **No tracking.** There are no analytics, ads, tracking or third-party SDKs.
 

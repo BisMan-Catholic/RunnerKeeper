@@ -1,0 +1,14 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: BisMan-Catholic/.github/.github/workflows/app-validate.yml@main

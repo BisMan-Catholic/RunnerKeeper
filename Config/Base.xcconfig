@@ -1,0 +1,9 @@
+// Shared build settings for every Runner Keeper target.
+//
+// Put your Apple Developer Team ID in Config/Local.xcconfig (not committed):
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//
+// CI passes it from the APPLE_TEAM_ID secret instead.
+
+#include? "Local.xcconfig"

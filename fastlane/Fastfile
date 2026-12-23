@@ -1,0 +1,87 @@
+# The two lanes every BisMan-Catholic app has. The shared workflows in
+# BisMan-Catholic/.github call them: upload_screenshots from Screenshots,
+# release from App Store Release. ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 come
+# from the organization secrets. Same file in every repo; only the Appfile's
+# app_identifier differs.
+#
+# Each lane takes platform:ios (the default; includes the Apple Watch app),
+# platform:osx, platform:appletvos or platform:xros. An app on several platforms
+# is one App Store Connect app (universal purchase) with a version per platform,
+# and deliver handles each one separately.
+default_platform(:ios)
+
+APP_IDENTIFIER = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+
+SCREENSHOT_FOLDERS = {
+  "ios" => "fastlane/screenshots",
+  "osx" => "fastlane/screenshots-mac",
+  "appletvos" => "fastlane/screenshots-tv",
+  "xros" => "fastlane/screenshots-vision"
+}.freeze
+
+def api_key
+  app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_content: ENV.fetch("ASC_KEY_P8")
+  )
+end
+
+def platform_option(options)
+  platform = (options[:platform] || "ios").to_s
+  UI.user_error!("platform must be one of #{SCREENSHOT_FOLDERS.keys.join(', ')}") unless SCREENSHOT_FOLDERS.key?(platform)
+  platform
+end
+
+def required_version(options)
+  version = options[:version].to_s
+  UI.user_error!("Pass version:1.0.0") if version.empty?
+  version
+end
+
+platform :ios do
+  desc "Replace the App Store screenshots with the ones in fastlane/screenshots (ios), fastlane/screenshots-mac (osx), fastlane/screenshots-tv (appletvos) or fastlane/screenshots-vision (xros)"
+  lane :upload_screenshots do |options|
+    platform = platform_option(options)
+    deliver(
+      api_key: api_key,
+      app_identifier: APP_IDENTIFIER,
+      platform: platform,
+      app_version: required_version(options),
+      screenshots_path: SCREENSHOT_FOLDERS.fetch(platform),
+      overwrite_screenshots: true,
+      skip_binary_upload: true,
+      skip_metadata: true,
+      skip_screenshots: false,
+      skip_app_version_update: true,
+      submit_for_review: false,
+      force: true,
+      run_precheck_before_submit: false
+    )
+  end
+
+  desc "Submit an existing TestFlight build for App Review"
+  lane :release do |options|
+    build = options[:build].to_s
+    deliver(
+      api_key: api_key,
+      app_identifier: APP_IDENTIFIER,
+      platform: platform_option(options),
+      app_version: required_version(options),
+      build_number: build.empty? ? nil : build,
+      # The binary is uploaded by the TestFlight workflow, and the store
+      # listing (text and screenshots) is managed in App Store Connect.
+      skip_binary_upload: true,
+      skip_metadata: true,
+      skip_screenshots: true,
+      submit_for_review: true,
+      automatic_release: options[:auto_release].to_s == "true",
+      force: true,
+      run_precheck_before_submit: false,
+      submission_information: {
+        add_id_info_uses_idfa: false,
+        export_compliance_uses_encryption: false
+      }
+    )
+  end
+end

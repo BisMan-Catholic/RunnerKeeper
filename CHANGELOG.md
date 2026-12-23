@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to Runner Keeper are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-23
+
+First release.
+
+### Added
+- A menu bar app that finds the Mac's GitHub Actions runner services and
+  checks them every 30 seconds.
+- Loads, starts or restarts a runner whose service stopped, or whose runner
+  process isn't running, waiting longer between tries and pausing after six
+  restarts in an hour.
+- With a GitHub token, restarts a runner that's running but has shown as
+  offline on GitHub for three minutes. Never restarts a runner during a job.
+- Keep Mac Awake, and warnings about automatic login, FileVault and starting
+  up after a power failure.
+- Notifications when a runner goes offline, is restarted, comes back or needs
+  attention.
+- Runner folders added by hand, with Install as Service.
+- Launch at Login.
+
+[0.1.0]: https://github.com/BisMan-Catholic/RunnerKeeper/releases/tag/v0.1.0

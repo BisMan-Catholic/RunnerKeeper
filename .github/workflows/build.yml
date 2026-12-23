@@ -1,0 +1,21 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Wednesdays, to catch new Xcode and SDK releases on the runner.
+    - cron: "17 9 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
+    with:
+      targets: |
+        RunnerKeeper macOS
+      swift-packages: Packages/RunnerKeeperCore

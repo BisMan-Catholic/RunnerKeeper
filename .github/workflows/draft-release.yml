@@ -1,0 +1,13 @@
+name: Draft release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    uses: BisMan-Catholic/.github/.github/workflows/app-draft-release.yml@main

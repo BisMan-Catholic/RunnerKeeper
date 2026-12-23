@@ -36,6 +36,11 @@ public struct GitHubRunnerList: Sendable, Decodable {
         case runners
     }
 
+    public init(totalCount: Int, runners: [GitHubRunner]) {
+        self.totalCount = totalCount
+        self.runners = runners
+    }
+
     public static func decode(_ data: Data) throws -> GitHubRunnerList {
         try JSONDecoder().decode(GitHubRunnerList.self, from: data)
     }
@@ -44,13 +49,6 @@ public struct GitHubRunnerList: Sendable, Decodable {
     /// and GitHub compares them without regard to case.
     public func status(ofRunnerNamed name: String) -> GitHubRunnerStatus {
         runners.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.runnerStatus ?? .notRegistered
-    }
-}
-
-extension GitHubRunnerList {
-    public init(totalCount: Int, runners: [GitHubRunner]) {
-        self.totalCount = totalCount
-        self.runners = runners
     }
 }
 

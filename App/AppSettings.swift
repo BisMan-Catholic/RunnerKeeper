@@ -38,6 +38,21 @@ final class AppSettings {
         didSet { defaults.set(extraFolders, forKey: Key.extraFolders) }
     }
 
+    /// Where Install Runner puts new runners on this Mac, such as a folder on an external
+    /// drive, so their builds don't fill the startup disk.
+    var runnersFolder: String {
+        didSet { defaults.set(runnersFolder, forKey: Key.runnersFolder) }
+    }
+
+    /// The folders of runners Runner Keeper installed on this Mac, wherever they are.
+    var installedRoots: [String] {
+        didSet { defaults.set(installedRoots, forKey: Key.installedRoots) }
+    }
+
+    static var defaultRunnersFolder: String {
+        FileManager.default.homeDirectoryForCurrentUser.path + "/Library/RunnerKeeper/Runners"
+    }
+
     /// OrbStack machines that Runner Keeper installed a Linux runner in.
     var orbMachines: [String] {
         didSet { defaults.set(orbMachines, forKey: Key.orbMachines) }
@@ -60,6 +75,8 @@ final class AppSettings {
         static let extraFolders = "extraFolders"
         static let leftAlone = "leftAlone"
         static let orbMachines = "orbMachines"
+        static let runnersFolder = "runnersFolder"
+        static let installedRoots = "installedRoots"
     }
 
     private init() {
@@ -76,6 +93,8 @@ final class AppSettings {
         extraFolders = defaults.stringArray(forKey: Key.extraFolders) ?? []
         leftAlone = Set(defaults.stringArray(forKey: Key.leftAlone) ?? [])
         orbMachines = defaults.stringArray(forKey: Key.orbMachines) ?? []
+        runnersFolder = defaults.string(forKey: Key.runnersFolder) ?? Self.defaultRunnersFolder
+        installedRoots = defaults.stringArray(forKey: Key.installedRoots) ?? []
     }
 }
 

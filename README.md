@@ -40,10 +40,20 @@ forever.
 ### Installs runners
 **Install Runner…** downloads the latest official runner for the Mac's chip,
 checks it against the SHA-256 in GitHub's release notes, registers it with your
-organization or repository, and installs it as a service, in its own folder
-under `~/Library/RunnerKeeper/Runners`. Pick its name, extra labels and runner
-group. **Remove Runner…** undoes it: it removes the service and the
-registration on GitHub, and moves the folder to the Trash.
+organization or repository, and installs it as a service, in its own folder.
+Pick its name, extra labels and runner group. **Remove Runner…** undoes it: it
+removes the service and the registration on GitHub, and moves the folder to the
+Trash.
+
+### Keeps runners off the startup disk
+In **Settings…**, choose where new runners go, such as a folder on an external
+drive (`~/Library/RunnerKeeper/Runners` until you do). A runner's work folder
+holds its checkouts and, with the organization's build workflows, Xcode's build
+files and archives. Runner Keeper also sends each runner's temporary files to a
+folder inside it, through the runner's `.env` file, and offers the same for
+runners you installed yourself. Simulators and Xcode itself stay on the startup
+disk. The menu warns when the startup disk or a runners' drive has less than
+15 GB free, and when a runner's drive isn't connected.
 
 ### Runs Linux runners in OrbStack
 If OrbStack is installed, **Install Runner…** can also make a new Ubuntu

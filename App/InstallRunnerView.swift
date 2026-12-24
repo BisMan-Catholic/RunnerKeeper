@@ -35,8 +35,8 @@ struct InstallRunnerView: View {
             } footer: {
                 Text(target == .thisMac ? """
                 The runner gets the labels self-hosted, macOS and its chip on its own. It's \
-                installed in ~/Library/RunnerKeeper/Runners as a service that starts at login, \
-                and Runner Keeper keeps it running. Your GitHub token needs the permission \
+                installed in \(AppSettings.shared.runnersFolder) (you can change this in \
+                Settings) as a service that starts at login, and Runner Keeper keeps it running. Your GitHub token needs the permission \
                 Self-hosted runners: Read and write.
                 """ : """
                 Runner Keeper makes an Ubuntu machine in OrbStack named after the runner, and \

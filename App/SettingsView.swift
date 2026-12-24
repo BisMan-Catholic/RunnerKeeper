@@ -50,6 +50,30 @@ struct SettingsView: View {
                 """)
             }
 
+            Section {
+                LabeledContent("Install new runners in") {
+                    Text(settings.runnersFolder).lineLimit(1).truncationMode(.middle)
+                }
+                if let problem = RunnersLocation.problem(with: settings.runnersFolder) {
+                    Text(problem).foregroundStyle(.red)
+                }
+                HStack {
+                    Button("Choose Folder…") { chooseRunnersFolder() }
+                    if settings.runnersFolder != AppSettings.defaultRunnersFolder {
+                        Button("Use the Default") { settings.runnersFolder = AppSettings.defaultRunnersFolder }
+                    }
+                }
+            } header: {
+                Text("Where runners go")
+            } footer: {
+                Text("""
+                Pick a folder on an external drive to keep runners off the startup disk. Each \
+                runner's work, Xcode's build files and its temporary files go in its own folder. \
+                Simulators and Xcode itself stay on the startup disk. Runners already installed \
+                stay where they are.
+                """)
+            }
+
             Section("Checking") {
                 Picker("Check runners every", selection: $settings.checkInterval) {
                     ForEach(AppSettings.intervals, id: \.self) { seconds in
@@ -80,6 +104,19 @@ struct SettingsView: View {
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { NSApp.activate() }
+    }
+
+    private func chooseRunnersFolder() {
+        NSApp.activate()
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose where Install Runner puts new runners, such as a folder on an external drive."
+        panel.prompt = "Use This Folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        settings.runnersFolder = url.path
     }
 
     private func checkToken() async {

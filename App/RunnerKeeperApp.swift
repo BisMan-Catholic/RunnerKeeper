@@ -67,7 +67,7 @@ private struct RunnerMenu: View {
             Text("GitHub: \(error)")
         }
 
-        let problems = monitor.macSetup.problems
+        let problems = monitor.macSetup.problems + monitor.storageProblems
         if !problems.isEmpty {
             Divider()
             ForEach(problems, id: \.self) { problem in
@@ -131,7 +131,9 @@ private struct RunnerMenu: View {
     }
 
     private func openSettingsPane(for problem: String) {
-        if problem.hasPrefix("FileVault") {
+        if problem.contains(" free") {
+            openLink("x-apple.systempreferences:com.apple.settings.Storage")
+        } else if problem.hasPrefix("FileVault") {
             openLink("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")
         } else if problem.hasPrefix("Automatic login") {
             openLink("x-apple.systempreferences:com.apple.Users-Groups-Settings.extension")
@@ -194,6 +196,11 @@ private struct RunnerSubmenu: View {
                     set: { monitor.setKeepRunning($0, for: runner.id) }
                 ))
                 .disabled(!settings.autoRestart || service.domain != .user)
+                if service.domain == .user, !RunnerInstaller.keepsTemporaryFiles(inRunnerAt: runner.root) {
+                    Button("Keep Its Temporary Files in Its Own Folder") {
+                        Task { await monitor.keepTemporaryFiles(runner.id) }
+                    }
+                }
                 if let log = service.stdoutLog {
                     Button("Open Service Log") { NSWorkspace.shared.open(URL(fileURLWithPath: log)) }
                 }

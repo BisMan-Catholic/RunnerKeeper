@@ -36,6 +36,8 @@ final class RunnerMonitor {
 
     private(set) var runners: [RunnerItem] = []
     private(set) var macSetup = MacSetup()
+    /// Free space on the startup disk and on each drive that holds runners.
+    private(set) var disks: [DiskSpace] = []
     /// Why GitHub's runner status couldn't be read, when a token is set.
     private(set) var githubError: String?
     private(set) var lastCheck: Date?
@@ -52,6 +54,7 @@ final class RunnerMonitor {
     private init() {}
 
     var hasProblem: Bool { runners.contains { $0.health.isProblem } }
+    var storageProblems: [String] { disks.compactMap(\.problem) }
     var isSettling: Bool {
         runners.contains { runner in
             guard case .starting = runner.health else { return false }
@@ -121,6 +124,7 @@ final class RunnerMonitor {
         let coveredRoots = Set(services.map { Self.normalized($0.runnerRoot) })
         let loneFolders = AppSettings.shared.extraFolders.filter { !coveredRoots.contains(Self.normalized($0)) }
         let processes = ProcessScanner.executablePaths()
+        disks = Self.diskSpaces(for: ["/"] + services.map(\.runnerRoot) + loneFolders)
 
         // OrbStack machines Runner Keeper installed runners in.
         let machines = AppSettings.shared.orbMachines
@@ -173,6 +177,12 @@ final class RunnerMonitor {
     private func checkService(_ service: RunnerService, processes: [String],
                               github: [String: GitHubRunnerStatus], at now: Date) async -> RunnerItem {
         let root = service.runnerRoot
+        guard FileManager.default.fileExists(atPath: root) else {
+            // Most often a runner on an external drive that isn't connected yet.
+            return RunnerItem(id: service.label, root: root, service: service, registration: nil,
+                              health: .needsAttention("Its folder isn't there. If it's on an external drive, connect the drive."),
+                              lastRestart: watchdogs[service.label]?.lastRestart)
+        }
         let registration = RunnerFiles.registration(in: root)
         let state = await Launchd.state(of: service)
 
@@ -473,6 +483,40 @@ final class RunnerMonitor {
     func removeFolder(_ folder: String) {
         AppSettings.shared.extraFolders.removeAll { $0 == folder }
         runners.removeAll { $0.id == folder }
+    }
+
+    /// Sends a runner's temporary files to a folder inside it, then restarts it so that
+    /// takes effect, unless it's running a job.
+    func keepTemporaryFiles(_ id: String) async {
+        guard let item = runners.first(where: { $0.id == id }), item.service != nil else { return }
+        guard RunnerInstaller.keepTemporaryFiles(inRunnerAt: item.root) else {
+            setError("Couldn't write the runner's .env file.", for: id)
+            return
+        }
+        if item.health == .busy {
+            setError("Its temporary files move after its next restart.", for: id)
+        } else {
+            await restartNow(id)
+        }
+    }
+
+    /// Free space on each distinct drive among these paths.
+    private static func diskSpaces(for paths: [String]) -> [DiskSpace] {
+        var seen = Set<String>()
+        var disks: [DiskSpace] = []
+        let keys: Set<URLResourceKey> = [.volumeURLKey, .volumeNameKey, .volumeIsRootFileSystemKey,
+                                         .volumeAvailableCapacityForImportantUsageKey]
+        for path in paths {
+            guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys),
+                  let volume = values.volume?.path, !seen.contains(volume),
+                  let free = values.volumeAvailableCapacityForImportantUsage
+            else { continue }
+            seen.insert(volume)
+            disks.append(DiskSpace(volumeName: values.volumeName ?? volume,
+                                   isStartupDisk: values.volumeIsRootFileSystem ?? (volume == "/"),
+                                   freeBytes: free))
+        }
+        return disks
     }
 
     private func setError(_ message: String?, for id: String) {

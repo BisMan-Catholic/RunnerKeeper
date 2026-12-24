@@ -20,18 +20,42 @@ final class RunnerInstaller {
 
     private init() {}
 
-    /// Where installed runners live. No spaces in the path, since some build scripts
-    /// break on a work folder with spaces.
-    nonisolated static var runnersFolder: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/RunnerKeeper/Runners", isDirectory: true)
+    /// Where new runners go: the folder chosen in Settings, which can be on an external
+    /// drive. No spaces in the path, since some build scripts break on them.
+    static var runnersFolder: URL {
+        URL(fileURLWithPath: AppSettings.shared.runnersFolder, isDirectory: true)
     }
 
     /// Whether Runner Keeper installed the runner in this folder (and so may remove it).
-    nonisolated static func manages(_ root: String) -> Bool {
-        let base = runnersFolder.resolvingSymlinksInPath().path
-        let folder = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
-        return folder.hasPrefix(base + "/")
+    static func manages(_ root: String) -> Bool {
+        let folder = URL(fileURLWithPath: root).standardizedFileURL.path
+        return AppSettings.shared.installedRoots.contains {
+            URL(fileURLWithPath: $0).standardizedFileURL.path == folder
+        }
+    }
+
+    /// Points the runner's temporary files at a folder inside it, through its `.env`, so
+    /// they go on the runner's own drive rather than the startup disk. Takes effect the
+    /// next time the runner starts.
+    @discardableResult
+    static func keepTemporaryFiles(inRunnerAt root: String) -> Bool {
+        let temp = RunnerEnvironment.temporaryFolder(forRunnerAt: root)
+        let envPath = root + "/.env"
+        let current = (try? String(contentsOfFile: envPath, encoding: .utf8)) ?? ""
+        let updated = RunnerEnvironment.setting([(key: "TMPDIR", value: temp + "/")], in: current)
+        do {
+            try FileManager.default.createDirectory(atPath: temp, withIntermediateDirectories: true)
+            try updated.write(toFile: envPath, atomically: true, encoding: .utf8)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Whether the runner's `.env` already sends its temporary files somewhere.
+    nonisolated static func keepsTemporaryFiles(inRunnerAt root: String) -> Bool {
+        let env = (try? String(contentsOfFile: root + "/.env", encoding: .utf8)) ?? ""
+        return RunnerEnvironment.value(of: "TMPDIR", in: env) != nil
     }
 
     func reset() {
@@ -50,6 +74,16 @@ final class RunnerInstaller {
 
         guard let token = TokenStore.read() else {
             fail("Add a GitHub token in Settings first. Installing needs the permission Self-hosted runners: Read and write.")
+            return
+        }
+        if let problem = RunnersLocation.problem(with: Self.runnersFolder.path) {
+            fail(problem + " You can change the folder in Settings.")
+            return
+        }
+        let parts = Self.runnersFolder.pathComponents
+        if parts.count >= 3, parts[1] == "Volumes",
+           !FileManager.default.fileExists(atPath: "/Volumes/" + parts[2]) {
+            fail("The drive \(parts[2]) isn't connected, so the runner can't go in \(Self.runnersFolder.path).")
             return
         }
         let folder = Self.runnersFolder.appendingPathComponent(request.name, isDirectory: true)
@@ -130,6 +164,11 @@ final class RunnerInstaller {
             cleanUp(folder)
             fail("config.sh didn't finish: \(Self.lastLines(config.output))")
             return
+        }
+
+        AppSettings.shared.installedRoots.append(folder.path)
+        if !Self.keepTemporaryFiles(inRunnerAt: folder.path) {
+            step("Couldn't set its temporary folder, so its temporary files go to the startup disk")
         }
 
         // 5. Install and start its service.
@@ -347,6 +386,7 @@ final class RunnerInstaller {
 
         step("Moving its folder to the Trash")
         cleanUp(URL(fileURLWithPath: root))
+        AppSettings.shared.installedRoots.removeAll { $0 == root }
         step("Removed \(runner.name).")
         finished = true
         await RunnerMonitor.shared.check()

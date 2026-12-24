@@ -79,13 +79,22 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
 - Nothing in the app may assume Apple silicon: no arm64-only code paths, and
   anything that downloads a runner picks the build for the Mac's own chip.
 - Runner Keeper never edits a runner's plist or configuration. It installs a
-  service only with the runner's own `svc.sh`, when the person asks.
-- Install Runner puts each runner in `~/Library/RunnerKeeper/Runners/<name>`
-  (no spaces, since some build scripts break on them). It installs only a
+  service only with the runner's own `svc.sh`, when the person asks. The one
+  file it writes in a runner's folder is `.env`, to set `TMPDIR` to `_tmp` in
+  that folder: always for runners it installs, and for others only from the
+  menu.
+- Install Runner puts each runner in `<AppSettings.runnersFolder>/<name>`
+  (default `~/Library/RunnerKeeper/Runners`; the person can pick a folder on an
+  external drive; no spaces, since some build scripts break on them). The
+  folders it installed are in `AppSettings.installedRoots`. It installs only a
   download whose SHA-256 matches the `<!-- BEGIN SHA <platform> -->` line in
   the release notes, served from `github.com/actions/runner/releases`. It never
   passes `--replace`, so it can't take over another runner's registration.
-- Remove Runner is offered only for runners in that folder, and asks first.
+- Remove Runner is offered only for runners in `installedRoots`, and asks first.
+- A runner whose folder is missing (usually an external drive that isn't
+  connected yet) needs attention and isn't restarted. The menu warns below
+  15 GB free (`DiskSpace.warningBytes`) on the startup disk and each runners'
+  drive. `NSRemovableVolumesUsageDescription` is in `Config/App-Info.plist`.
 - OrbStack runners: one Ubuntu machine per runner, named after it
   (`OrbStack.machineName`), with the runner in `~/actions-runner` as a systemd
   unit from `svc.sh`. The machines Runner Keeper made are in

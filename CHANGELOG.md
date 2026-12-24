@@ -26,6 +26,9 @@ First release.
 - Install a Linux runner in a new OrbStack machine, keep it running (starting
   OrbStack, the machine or the runner's service when one stops), and remove it
   with its machine.
+- Choose where new runners go, such as an external drive. Each runner keeps
+  its temporary files in its own folder, and the menu warns when a drive is
+  nearly full or a runner's drive isn't connected.
 - Runner folders added by hand, with Install as Service.
 - Launch at Login.
 - Runs on Macs with Apple silicon or an Intel processor, on macOS 26 or later.

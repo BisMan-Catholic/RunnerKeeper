@@ -72,7 +72,9 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
 - Not sandboxed (`ENABLE_APP_SANDBOX: NO`): the App Sandbox doesn't allow
   `launchctl` on other jobs or reading runner folders. That's why there's no
   TestFlight or App Store workflow, and `developer-id-release.yml` is
-  repo-specific.
+  repo-specific. It's run by hand before publishing and attaches the
+  notarized zip to the draft, so a release is never public without it; on
+  publish it only builds if the zip is missing.
 - macOS 26 is the deployment target, not 27, so Runner Keeper runs on Intel
   runner Macs too: macOS 27 doesn't run on Intel. Release builds are universal
   (arm64 and x86_64), and `developer-id-release.yml` checks both are in the

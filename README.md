@@ -165,11 +165,22 @@ swift test --package-path Packages/RunnerKeeperCore
 ### Releases
 
 Runner Keeper isn't sandboxed, since it runs `launchctl`, so it can't be on
-the Mac App Store. Publishing a draft release runs **Developer ID release**,
-which builds, signs and notarizes the app and attaches the zip to the release.
-It needs the organization's `APPLE_TEAM_ID` and App Store Connect key secrets,
-plus `DEVELOPER_ID_CERTIFICATE_P12` (a base64 Developer ID Application
-certificate with its key) and `DEVELOPER_ID_CERTIFICATE_PASSWORD`.
+the Mac App Store. It ships as a signed, notarized zip attached to the GitHub
+release.
+
+1. Push the release commit (with `MARKETING_VERSION` and its CHANGELOG
+   section) to main. **Draft release** makes or refreshes the draft.
+2. Run **Developer ID release** from the Actions tab. It builds main, signs
+   and notarizes the app, and attaches `Runner-Keeper-<version>.zip` to the
+   draft. It stops before building if a secret is missing.
+3. Check the draft has the zip, then publish it. If a release is published
+   without the zip, the workflow runs again and attaches it.
+
+It needs the organization's `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`
+and `ASC_KEY_P8` secrets, plus two of the repository's own:
+`DEVELOPER_ID_CERTIFICATE_P12` (the base64 of an exported Developer ID
+Application certificate with its private key) and
+`DEVELOPER_ID_CERTIFICATE_PASSWORD` (the password it was exported with).
 
 ## License
 

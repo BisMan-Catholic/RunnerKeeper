@@ -103,6 +103,18 @@ extension GitHubScope {
     }
 }
 
+extension GitHubScope {
+    /// The launchd label `svc.sh install` gives a runner with this name here.
+    public func serviceLabel(forRunner name: String) -> String {
+        let scopePart: String = switch self {
+        case .organization(let org): org
+        case .repository(let owner, let repo): owner + "-" + repo
+        case .enterprise(let slug): "enterprises-" + slug
+        }
+        return RunnerService.labelPrefix + scopePart + "." + name
+    }
+}
+
 /// What the person asked for in the install form, checked.
 public struct RunnerInstallRequest: Sendable, Equatable {
     public let gitHubURL: String
@@ -159,11 +171,24 @@ public struct RunnerInstallRequest: Sendable, Equatable {
     }
 
     /// The arguments for `./config.sh`, given a registration token.
-    public func configArguments(token: String) -> [String] {
+    /// `replace` takes over a runner with the same name on GitHub.
+    public func configArguments(token: String, replace: Bool = false) -> [String] {
         var args = ["--unattended", "--url", gitHubURL, "--token", token, "--name", name, "--work", "_work"]
         if !labels.isEmpty { args += ["--labels", labels.joined(separator: ",")] }
         if let group { args += ["--runnergroup", group] }
+        if replace { args.append("--replace") }
         return args
+    }
+
+    /// The launchd label `svc.sh install` gives this runner on a Mac, such as
+    /// `actions.runner.MyOrg.mac-mini` or `actions.runner.owner-repo.mac-mini`. Only one
+    /// runner on a Mac can have it, since it names the LaunchAgent's plist.
+    public var serviceLabel: String { scope.serviceLabel(forRunner: name) }
+
+    /// Whether a runner registered as `registration` has this request's name and place,
+    /// so both can't be installed on one Mac.
+    public func hasSameName(as registration: RunnerRegistration) -> Bool {
+        registration.scope == scope && registration.name.caseInsensitiveCompare(name) == .orderedSame
     }
 
     /// A name for the runner from the Mac's name, such as `Office-Mac`.

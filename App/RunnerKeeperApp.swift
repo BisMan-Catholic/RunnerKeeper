@@ -211,7 +211,9 @@ private struct RunnerSubmenu: View {
                 }
             } else {
                 Button("Install as Service") { Task { await monitor.installService(for: runner.root) } }
-                Button("Stop Watching This Folder") { monitor.removeFolder(runner.root) }
+                if !RunnerInstaller.manages(runner.root) {
+                    Button("Stop Watching This Folder") { monitor.removeFolder(runner.root) }
+                }
             }
             if runner.guest == nil {
                 Button("Open Runner Diagnostics") {

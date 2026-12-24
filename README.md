@@ -41,7 +41,9 @@ forever.
 **Install Runner…** downloads the latest official runner for the Mac's chip,
 checks it against the SHA-256 in GitHub's release notes, registers it with your
 organization or repository, and installs it as a service, in its own folder.
-Pick its name, extra labels and runner group. **Remove Runner…** undoes it: it
+Pick its name, extra labels and runner group. If another runner already has
+that name, on this Mac or on GitHub, it asks before replacing it, and it can
+finish an earlier install whose service didn't go in. **Remove Runner…** undoes it: it
 removes the service and the registration on GitHub, and moves the folder to the
 Trash.
 

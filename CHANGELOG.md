@@ -4,6 +4,17 @@ All notable changes to Runner Keeper are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-24
+
+### Fixed
+- Install Runner checks whether the name is taken before it downloads or
+  registers anything: by another runner on this Mac, by a runner on GitHub,
+  or by an earlier install whose service didn't finish. It then offers to
+  replace the other runner, or to finish that install, instead of stopping
+  halfway.
+- A runner Runner Keeper registered whose service didn't install now shows
+  in the menu, with Install as Service.
+
 ## [0.1.0] - 2026-12-24
 
 First release.
@@ -36,4 +47,5 @@ First release.
 - Launch at Login.
 - Runs on Macs with Apple silicon or an Intel processor, on macOS 26 or later.
 
+[0.1.1]: https://github.com/BisMan-Catholic/RunnerKeeper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/BisMan-Catholic/RunnerKeeper/releases/tag/v0.1.0

@@ -92,4 +92,18 @@ struct InstallRequestTests {
         #expect(RunnerInstallRequest.suggestedName(fromComputerName: "Office Mac (2)") == "Office-Mac-2")
         #expect(RunnerInstallRequest.suggestedName(fromComputerName: "  ") == "mac-runner")
     }
+
+    @Test func sameNameAndServiceLabel() throws {
+        let request = try RunnerInstallRequest(place: "ExampleOrg", name: "mac-1", labels: "", group: "")
+        #expect(request.serviceLabel == "actions.runner.ExampleOrg.mac-1")
+        #expect(request.configArguments(token: "T", replace: true).last == "--replace")
+        #expect(!request.configArguments(token: "T").contains("--replace"))
+        #expect(request.hasSameName(as: RunnerRegistration(name: "MAC-1", poolName: nil,
+                                                           gitHubURL: "https://github.com/ExampleOrg")))
+        #expect(!request.hasSameName(as: RunnerRegistration(name: "mac-1", poolName: nil,
+                                                            gitHubURL: "https://github.com/OtherOrg")))
+
+        let repo = try RunnerInstallRequest(place: "owner/repo", name: "mac-1", labels: "", group: "")
+        #expect(repo.serviceLabel == "actions.runner.owner-repo.mac-1")
+    }
 }

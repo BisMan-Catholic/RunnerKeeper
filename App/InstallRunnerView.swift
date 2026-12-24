@@ -69,6 +69,22 @@ struct InstallRunnerView: View {
                 Text(problem).foregroundStyle(.red)
             }
 
+            if let conflict = installer.conflict {
+                Section("This name is taken") {
+                    Text(conflict.message)
+                    HStack {
+                        Button("Pick Another Name") { installer.cancelConflict() }
+                        Spacer()
+                        Button(conflict.actionTitle) {
+                            let request = conflict.request
+                            Task { await installer.install(request, replacing: true) }
+                        }
+                        .keyboardShortcut(.defaultAction)
+                    }
+                    .disabled(installer.isWorking)
+                }
+            }
+
             if !installer.steps.isEmpty {
                 Section("Progress") {
                     ForEach(Array(installer.steps.enumerated()), id: \.offset) { index, step in
@@ -84,8 +100,8 @@ struct InstallRunnerView: View {
                 Spacer()
                 if installer.isWorking { ProgressView().controlSize(.small) }
                 Button("Install Runner") { install() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(installer.isWorking || !hasToken || name.isEmpty || place.isEmpty
+                    .keyboardShortcut(installer.conflict == nil ? .defaultAction : nil)
+                    .disabled(installer.isWorking || installer.conflict != nil || !hasToken || name.isEmpty || place.isEmpty
                               || (target == .orbStack && !OrbCtl.isInstalled)
                               || (target == .macVM && !TartCLI.isInstalled))
             }

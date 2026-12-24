@@ -6,7 +6,7 @@ name: RunnerKeeper
 settings:
   base:
     APP_BUNDLE_ID: com.bismanautomations.runnerkeeper
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.1.1"
     CURRENT_PROJECT_VERSION: "1"
     # macOS 26, not 27, so it runs on Intel Macs too (macOS 27 is Apple silicon only).
     # Release builds are universal (arm64 and x86_64).

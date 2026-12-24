@@ -152,7 +152,11 @@ final class RunnerMonitor {
 
         let services = RunnerFiles.installedServices()
         let coveredRoots = Set(services.map { Self.normalized($0.runnerRoot) })
-        let loneFolders = AppSettings.shared.extraFolders.filter { !coveredRoots.contains(Self.normalized($0)) }
+        // Folders added by hand, and runners Runner Keeper installed whose service is missing
+        // (for example when svc.sh install failed), so they don't go unnoticed.
+        let watched = AppSettings.shared.extraFolders
+            + AppSettings.shared.installedRoots.filter { !AppSettings.shared.extraFolders.contains($0) }
+        let loneFolders = watched.filter { !coveredRoots.contains(Self.normalized($0)) }
         let processes = ProcessScanner.executablePaths()
 
         // Guests (OrbStack machines and macOS VMs) Runner Keeper installed runners in.
@@ -295,7 +299,9 @@ final class RunnerMonitor {
     private func checkFolder(_ folder: String, processes: [String], github: [String: GitHubRunnerStatus]) -> RunnerItem {
         let registration = RunnerFiles.registration(in: folder)
         let health: RunnerHealth
-        if registration == nil {
+        if !FileManager.default.fileExists(atPath: folder) {
+            health = .needsAttention("Its folder isn't there. If it's on an external drive, connect the drive.")
+        } else if registration == nil {
             health = .needsAttention("This folder isn't configured as a runner. Run config.sh in it.")
         } else if ProcessScanner.contains("Runner.Listener", under: folder, in: processes) {
             health = github[Self.normalized(folder)] == .offline
@@ -551,6 +557,17 @@ final class RunnerMonitor {
         guard FileManager.default.isExecutableFile(atPath: script) else {
             setError("There's no svc.sh in this folder.", for: folder)
             return
+        }
+        // svc.sh names the service after the runner, so a second runner with the same name
+        // and place can't be installed beside the first.
+        if let registration = RunnerFiles.registration(in: folder), let scope = registration.scope {
+            let label = scope.serviceLabel(forRunner: registration.name)
+            let plist = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/LaunchAgents/" + label + ".plist"
+            if FileManager.default.fileExists(atPath: plist) {
+                setError("Another runner on this Mac already has the name \(registration.name). "
+                         + "Use Install Runner… with that name and choose Replace It.", for: folder)
+                return
+            }
         }
         let install = await Shell.run(script, ["install"], in: folder)
         guard install.succeeded else {

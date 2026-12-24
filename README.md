@@ -64,6 +64,19 @@ runner's service when one stops. **Remove Runner and Its Machine…** removes th
 registration and deletes the machine. OrbStack is free for personal use; check
 its license for other use.
 
+### Runs macOS runners in VMs
+On a Mac with Apple silicon and [Tart](https://tart.run) installed, **Install
+Runner…** can also make a new macOS VM for a runner, from a Cirrus Labs image
+with Xcode, and install the runner in it as a service. Its jobs then keep
+nothing on the Mac itself, and each VM starts clean of other runners' files.
+The VM goes in a `.tart` folder inside the runners folder, so it's on the same
+drive as your runners; an image with Xcode needs about 60 GB or more. Runner
+Keeper keeps each VM running with a LaunchAgent of its own, starts the runner's
+service inside it when it stops, and **Remove Runner and Its VM…** removes the
+registration and deletes the VM. macOS runs at most two VMs at a time, and
+each takes 8 GB of memory. Tart is a separate download with its own license;
+check that its terms fit your use.
+
 ### Checks with GitHub
 With a GitHub token, it also asks GitHub whether each runner is online, and
 restarts one that's running on the Mac but has shown as offline on GitHub for
@@ -93,8 +106,8 @@ away.
    organization permission **Self-hosted runners**: **Read** lets Runner
    Keeper check GitHub, and **Read and write** also lets it install and remove
    runners. For a repository's runners, use **Administration** instead.
-3. Choose **Install Runner…**, on this Mac or in a new OrbStack Linux
-   machine, or keep runners you installed yourself with
+3. Choose **Install Runner…**, on this Mac, in a new OrbStack Linux
+   machine or in a new macOS VM, or keep runners you installed yourself with
    `./svc.sh install && ./svc.sh start`: Runner Keeper finds those too.
 4. Fix anything the menu warns about, such as turning on automatic login.
 

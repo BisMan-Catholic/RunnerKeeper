@@ -76,14 +76,8 @@ final class RunnerInstaller {
             fail("Add a GitHub token in Settings first. Installing needs the permission Self-hosted runners: Read and write.")
             return
         }
-        if let problem = RunnersLocation.problem(with: Self.runnersFolder.path) {
-            fail(problem + " You can change the folder in Settings.")
-            return
-        }
-        let parts = Self.runnersFolder.pathComponents
-        if parts.count >= 3, parts[1] == "Volumes",
-           !FileManager.default.fileExists(atPath: "/Volumes/" + parts[2]) {
-            fail("The drive \(parts[2]) isn't connected, so the runner can't go in \(Self.runnersFolder.path).")
+        if let problem = runnersFolderProblem() {
+            fail(problem)
             return
         }
         let folder = Self.runnersFolder.appendingPathComponent(request.name, isDirectory: true)
@@ -329,19 +323,217 @@ final class RunnerInstaller {
         AppSettings.shared.orbMachines.removeAll { $0 == machine }
     }
 
+    // MARK: - macOS VMs
+
+    /// Makes a new macOS VM with Tart, named after the runner, from a Cirrus Labs image with
+    /// Xcode, and installs the macOS runner in it as a launchd service. The VM's disk goes in
+    /// a Tart folder inside the runners folder, so it's on the same drive as the runners. A
+    /// LaunchAgent keeps the VM running.
+    func installInVM(_ request: RunnerInstallRequest, image: String) async {
+        guard !isWorking else { return }
+        reset()
+        isWorking = true
+        defer { isWorking = false }
+
+        #if !arch(arm64)
+        fail("macOS VMs need a Mac with Apple silicon.")
+        return
+        #else
+        guard TartCLI.isInstalled else {
+            fail("Tart isn't installed on this Mac. You can install it with Homebrew: brew install cirruslabs/cli/tart")
+            return
+        }
+        guard let token = TokenStore.read() else {
+            fail("Add a GitHub token in Settings first. Installing needs the permission Self-hosted runners: Read and write.")
+            return
+        }
+        if let problem = runnersFolderProblem() {
+            fail(problem)
+            return
+        }
+        guard let apiBase = RunnerRegistration(name: request.name, poolName: nil, gitHubURL: request.gitHubURL).apiBaseURL else {
+            fail(RunnerInstallRequest.Problem.badURL.message)
+            return
+        }
+        let image = image.trimmingCharacters(in: .whitespaces).isEmpty ? Tart.defaultImage
+            : image.trimmingCharacters(in: .whitespaces)
+        let home = Tart.home(inRunnersFolder: Self.runnersFolder.path)
+        let vm = TartRunnerVM(name: Tart.vmName(forRunner: request.name), home: home)
+        let client = GitHubClient(token: token)
+
+        do {
+            try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        } catch {
+            fail("Couldn't create the folder for VMs: \(error.localizedDescription)")
+            return
+        }
+        guard let existing = await TartCLI.list(home: home) else {
+            fail("Tart couldn't list its VMs. Check that it runs in Terminal.")
+            return
+        }
+        guard Tart.state(ofVM: vm.name, in: existing) == .missing,
+              !AppSettings.shared.tartVMs.contains(where: { $0.name == vm.name }) else {
+            fail("There's already a VM named \(vm.name). Pick another runner name.")
+            return
+        }
+        let running = await TartCLI.runningVMCount(homes: AppSettings.shared.tartVMs.map(\.home) + [home])
+        guard running < Tart.maximumRunningVMs else {
+            fail("macOS runs at most \(Tart.maximumRunningVMs) VMs at a time, and \(running) are running. Stop one first.")
+            return
+        }
+
+        step("Finding the latest runner")
+        let release: RunnerRelease
+        do {
+            release = try await client.latestRunnerRelease()
+        } catch {
+            fail("Couldn't read the latest runner release from GitHub: \(describe(error))")
+            return
+        }
+        guard let download = release.download(for: .osxArm64) else {
+            fail("Runner \(release.version) has no osx-arm64 download with a checksum, so it wasn't installed.")
+            return
+        }
+
+        step("Making the VM \(vm.name) from \(image). The first time downloads the image, which can take a long while.")
+        let clone = await TartCLI.run(["clone", image, vm.name], home: home)
+        guard clone.succeeded else {
+            fail("Tart couldn't make the VM: \(Self.lastLines(clone.output))")
+            return
+        }
+        _ = await TartCLI.run(["set", vm.name, "--cpu", String(Tart.defaultCPUCount),
+                               "--memory", String(Tart.defaultMemoryMB)], home: home)
+        AppSettings.shared.tartVMs.append(vm)
+
+        step("Starting the VM")
+        let started = await TartCLI.installAgent(for: vm)
+        guard started.succeeded else {
+            await deleteVM(vm)
+            fail("The VM didn't start, so it was deleted: \(Self.lastLines(started.output))")
+            return
+        }
+        guard await TartCLI.waitUntilReachable(vm, seconds: 600) else {
+            await deleteVM(vm)
+            fail("Runner Keeper couldn't reach inside the VM, so it was deleted. The image needs the Tart Guest Agent, which Cirrus Labs' images have.")
+            return
+        }
+
+        step("Registering \(request.name) with \(request.scope.displayName)")
+        let registration: String
+        do {
+            registration = try await client.runnerToken(path: request.scope.registrationTokenPath, apiBase: apiBase)
+        } catch {
+            await deleteVM(vm)
+            fail((error as? GitHubFailure).map { $0 == .forbidden || $0 == .notFound
+                ? "The token can't register runners there. It needs Self-hosted runners: Read and write."
+                : $0.message } ?? "Couldn't reach GitHub: \(error.localizedDescription)")
+            return
+        }
+
+        step("Installing runner \(release.version) and its service in the VM")
+        let install = await TartCLI.script(
+            Tart.installScript, in: vm,
+            arguments: [download.url.absoluteString, download.sha256] + request.configArguments(token: registration))
+        guard install.succeeded else {
+            await deleteVM(vm)
+            fail("Installing in the VM failed, so the VM was deleted: \(Self.lastLines(install.output))")
+            return
+        }
+
+        step("Installed. Runner Keeper is watching \(request.name) in its VM.")
+        finished = true
+        Notifier.shared.post(about: "install-\(request.name)", title: "Installed \(request.name) in a VM")
+        await RunnerMonitor.shared.check()
+        #endif
+    }
+
+    /// Removes a VM runner's service and registration, then stops and deletes its VM.
+    private func removeFromVM(_ runner: RunnerItem, vm: TartRunnerVM) async {
+        guard FileManager.default.fileExists(atPath: vm.home) else {
+            fail("Its VM is on a drive that isn't connected. Connect the drive, then remove it again.")
+            return
+        }
+        let list = await TartCLI.list(home: vm.home) ?? []
+        if Tart.state(ofVM: vm.name, in: list) != .missing,
+           let registration = runner.registration, let scope = registration.scope, let apiBase = registration.apiBaseURL {
+            guard let token = TokenStore.read() else {
+                fail("Add a GitHub token in Settings to remove the registration.")
+                return
+            }
+            if Tart.state(ofVM: vm.name, in: list) != .running {
+                step("Starting the VM")
+                _ = await TartCLI.startAgent(for: vm)
+            }
+            guard await TartCLI.waitUntilReachable(vm, seconds: 300) else {
+                fail("Runner Keeper couldn't reach inside the VM to remove the runner. Try again once it's running.")
+                return
+            }
+            step("Removing its registration from \(scope.displayName)")
+            do {
+                let removal = try await GitHubClient(token: token).runnerToken(path: scope.removeTokenPath, apiBase: apiBase)
+                let remove = await TartCLI.script(Tart.removeScript, in: vm, arguments: [removal])
+                if !remove.succeeded {
+                    fail("Removing the runner in the VM failed: \(Self.lastLines(remove.output))")
+                    return
+                }
+            } catch {
+                fail((error as? GitHubFailure).map { $0 == .forbidden || $0 == .notFound
+                    ? "The token can't remove runners there. It needs Self-hosted runners: Read and write."
+                    : $0.message } ?? "Couldn't reach GitHub: \(error.localizedDescription)")
+                return
+            }
+        }
+        step("Stopping and deleting the VM \(vm.name)")
+        await deleteVM(vm)
+        AppSettings.shared.leftAlone.remove(runner.id)
+        step("Removed \(runner.name).")
+        finished = true
+        await RunnerMonitor.shared.check()
+    }
+
+    /// Stops the VM, removes its LaunchAgent and deletes it.
+    private func deleteVM(_ vm: TartRunnerVM) async {
+        await TartCLI.removeAgent(for: vm)
+        _ = await TartCLI.run(["stop", vm.name], home: vm.home)
+        _ = await TartCLI.run(["delete", vm.name], home: vm.home)
+        AppSettings.shared.tartVMs.removeAll { $0 == vm }
+    }
+
+    /// Why new runners can't go in the runners folder right now, if they can't.
+    private func runnersFolderProblem() -> String? {
+        if let problem = RunnersLocation.problem(with: Self.runnersFolder.path) {
+            return problem + " You can change the folder in Settings."
+        }
+        let parts = Self.runnersFolder.pathComponents
+        if parts.count >= 3, parts[1] == "Volumes",
+           !FileManager.default.fileExists(atPath: "/Volumes/" + parts[2]) {
+            return "The drive \(parts[2]) isn't connected, so the runner can't go in \(Self.runnersFolder.path)."
+        }
+        return nil
+    }
+
     // MARK: - Remove
 
     /// Stops and removes the service, removes the registration from GitHub, and moves the
-    /// folder to the Trash (or, in OrbStack, deletes the machine). Only for runners
+    /// folder to the Trash (or deletes its OrbStack machine or VM). Only for runners
     /// Runner Keeper installed.
     func remove(_ runner: RunnerItem) async {
         guard !isWorking else { return }
-        if let machine = runner.orbMachine {
-            guard AppSettings.shared.orbMachines.contains(machine) else { return }
-            reset()
-            isWorking = true
-            defer { isWorking = false }
-            await removeFromOrbStack(runner, machine: machine)
+        if let guest = runner.guest {
+            switch guest {
+            case .orbStack(let machine):
+                guard AppSettings.shared.orbMachines.contains(machine) else { return }
+                reset()
+                isWorking = true
+                defer { isWorking = false }
+                await removeFromOrbStack(runner, machine: machine)
+            case .tartVM(let vm):
+                guard AppSettings.shared.tartVMs.contains(vm) else { return }
+                reset()
+                isWorking = true
+                defer { isWorking = false }
+                await removeFromVM(runner, vm: vm)
+            }
             return
         }
         guard Self.manages(runner.root) else { return }

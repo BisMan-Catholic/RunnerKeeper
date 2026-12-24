@@ -36,7 +36,7 @@ struct OrbStackTests {
         log=\(Data(log.utf8).base64EncodedString())
         listener=yes
         """
-        let probe = OrbProbe.parse(output)
+        let probe = GuestProbe.parse(output)
         #expect(probe.folderExists)
         #expect(probe.unit == "actions.runner.ExampleOrg.linux-1.service")
         #expect(probe.registration?.name == "linux-1")
@@ -48,7 +48,7 @@ struct OrbStackTests {
     }
 
     @Test func probeStoppedAndMissing() {
-        let stopped = OrbProbe.parse("""
+        let stopped = GuestProbe.parse("""
         folder=ok
         unit=actions.runner.ExampleOrg.linux-1.service
         LoadState=loaded
@@ -58,7 +58,7 @@ struct OrbStackTests {
         """)
         #expect(stopped.service == .stopped(lastExitCode: 1))
 
-        let missing = OrbProbe.parse("folder=missing")
+        let missing = GuestProbe.parse("folder=missing")
         #expect(!missing.folderExists)
         #expect(missing.service == .notLoaded)
     }

@@ -165,12 +165,14 @@ private struct RunnerSubmenu: View {
 
             Divider()
 
-            if runner.orbMachine != nil {
+            if let guest = runner.guest {
                 if runner.health == .leftStopped {
                     Button("Start") { Task { await monitor.restartNow(runner.id) } }
                 } else {
                     Button("Restart Now") { Task { await monitor.restartNow(runner.id) } }
-                    Button("Stop Its Machine and Leave It Stopped") { Task { await monitor.stop(runner.id) } }
+                    Button("Stop Its \(guest.kind.capitalizedFirstWords) and Leave It Stopped") {
+                        Task { await monitor.stop(runner.id) }
+                    }
                 }
                 Toggle("Keep Running", isOn: Binding(
                     get: { !settings.leftAlone.contains(runner.id) },
@@ -178,7 +180,10 @@ private struct RunnerSubmenu: View {
                 ))
                 .disabled(!settings.autoRestart)
                 Divider()
-                Button("Remove Runner and Its Machine…") { confirmRemoval() }
+                if case .tartVM(let vm) = guest {
+                    Button("Open VM Log") { NSWorkspace.shared.open(URL(fileURLWithPath: TartCLI.logPath(vm))) }
+                }
+                Button("Remove Runner and Its \(guest.kind.capitalizedFirstWords)…") { confirmRemoval() }
                     .disabled(RunnerInstaller.shared.isWorking)
             } else if let service = runner.service {
                 if runner.health == .leftStopped {
@@ -208,7 +213,7 @@ private struct RunnerSubmenu: View {
                 Button("Install as Service") { Task { await monitor.installService(for: runner.root) } }
                 Button("Stop Watching This Folder") { monitor.removeFolder(runner.root) }
             }
-            if runner.orbMachine == nil {
+            if runner.guest == nil {
                 Button("Open Runner Diagnostics") {
                     NSWorkspace.shared.open(URL(fileURLWithPath: runner.root + "/_diag"))
                 }
@@ -216,7 +221,7 @@ private struct RunnerSubmenu: View {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: runner.root)])
                 }
             }
-            if runner.orbMachine == nil, RunnerInstaller.manages(runner.root) {
+            if runner.guest == nil, RunnerInstaller.manages(runner.root) {
                 Divider()
                 Button("Remove Runner…") { confirmRemoval() }
                     .disabled(RunnerInstaller.shared.isWorking)
@@ -231,11 +236,11 @@ private struct RunnerSubmenu: View {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Remove \(runner.name)?"
-        alert.informativeText = runner.orbMachine == nil
+        alert.informativeText = runner.guest == nil
             ? "Runner Keeper stops its service, removes its registration from GitHub "
                 + "and moves its folder to the Trash. A job it's running is cancelled."
-            : "Runner Keeper removes its registration from GitHub and deletes its OrbStack "
-                + "machine with everything in it. A job it's running is cancelled."
+            : "Runner Keeper removes its registration from GitHub and deletes its "
+                + "\(runner.guest?.kind ?? "machine") with everything in it. A job it's running is cancelled."
         alert.addButton(withTitle: "Remove Runner")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
@@ -253,6 +258,13 @@ private struct RunnerSubmenu: View {
         case .needsAttention: "exclamationmark.triangle.fill"
         case .leftStopped: "stop.circle"
         }
+    }
+}
+
+private extension String {
+    /// "OrbStack machine" → "OrbStack Machine", for menu titles.
+    var capitalizedFirstWords: String {
+        split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 }
 

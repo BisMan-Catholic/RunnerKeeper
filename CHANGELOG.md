@@ -26,6 +26,9 @@ First release.
 - Install a Linux runner in a new OrbStack machine, keep it running (starting
   OrbStack, the machine or the runner's service when one stops), and remove it
   with its machine.
+- Install a macOS runner in a new Tart VM on Apple silicon, with the VM on the
+  runners' drive, keep the VM and the runner's service running, and remove it
+  with its VM.
 - Choose where new runners go, such as an external drive. Each runner keeps
   its temporary files in its own folder, and the menu warns when a drive is
   nearly full or a runner's drive isn't connected.

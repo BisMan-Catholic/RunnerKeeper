@@ -1,5 +1,12 @@
 import Foundation
 
+/// Whether a Linux machine or a macOS VM is running, stopped or gone.
+public enum GuestState: Sendable, Equatable {
+    case running
+    case stopped
+    case missing
+}
+
 /// Runners in OrbStack Linux machines: one runner per machine, in `~/actions-runner`,
 /// installed as a systemd service with the runner's own `svc.sh`. Runner Keeper runs
 /// everything through OrbStack's `orbctl` command, passing values to the scripts as
@@ -10,11 +17,7 @@ public enum OrbStack {
     /// The runner's folder inside each machine.
     public static let runnerFolder = "$HOME/actions-runner"
 
-    public enum MachineState: Sendable, Equatable {
-        case running
-        case stopped
-        case missing
-    }
+    public typealias MachineState = GuestState
 
     /// Reads `orbctl list`: a header, then one line per machine whose first two columns are
     /// its name and state.
@@ -66,7 +69,7 @@ public enum OrbStack {
     sudo ./svc.sh start
     """#
 
-    /// Reports on the runner as `key=value` lines, read by `OrbProbe.parse`.
+    /// Reports on the runner as `key=value` lines, read by `GuestProbe.parse`.
     public static let probeScript = #"""
     dir="$HOME/actions-runner"
     if ! cd "$dir" 2>/dev/null; then echo "folder=missing"; exit 0; fi
@@ -101,8 +104,10 @@ public enum OrbStack {
     """#
 }
 
-/// What `OrbStack.probeScript` found in a machine.
-public struct OrbProbe: Sendable, Equatable {
+/// What a probe script found in a Linux machine (`OrbStack.probeScript`) or a macOS VM
+/// (`Tart.probeScript`): systemd's `LoadState`/`ActiveState`/… lines, or `launchctl print`'s
+/// output and status, plus the runner's files, processes and log.
+public struct GuestProbe: Sendable, Equatable {
     public var folderExists = false
     public var unit: String?
     public var registration: RunnerRegistration?
@@ -114,8 +119,8 @@ public struct OrbProbe: Sendable, Equatable {
 
     public init() {}
 
-    public static func parse(_ output: String) -> OrbProbe {
-        var probe = OrbProbe()
+    public static func parse(_ output: String) -> GuestProbe {
+        var probe = GuestProbe()
         var properties: [String: String] = [:]
         for line in output.split(separator: "\n") {
             guard let equals = line.firstIndex(of: "=") else { continue }
@@ -134,7 +139,11 @@ public struct OrbProbe: Sendable, Equatable {
         probe.listenerRunning = properties["listener"] == "yes"
         probe.workerRunning = properties["worker"] == "yes"
 
-        if probe.unit == nil || properties["LoadState"] == "not-found" || properties["LoadState"] == nil {
+        if probe.unit != nil, let status = properties["launchctl_status"].flatMap({ Int32($0) }) {
+            let output = properties["launchctl"].flatMap { Data(base64Encoded: $0) }
+                .map { String(decoding: $0, as: UTF8.self) } ?? ""
+            probe.service = ServiceState.parse(launchctlStatus: status, output: output)
+        } else if probe.unit == nil || properties["LoadState"] == "not-found" || properties["LoadState"] == nil {
             probe.service = .notLoaded
         } else if properties["ActiveState"] == "active",
                   let pid = properties["MainPID"].flatMap({ Int32($0) }), pid > 0 {

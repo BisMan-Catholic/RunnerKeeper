@@ -14,10 +14,21 @@ struct InstallRunnerView: View {
     @State private var problem: String?
     @State private var hasToken = TokenStore.hasToken
     @State private var target = Target.thisMac
+    @State private var image = Tart.defaultImage
 
     enum Target: Hashable {
         case thisMac
         case orbStack
+        case macVM
+    }
+
+    /// macOS VMs need Apple silicon.
+    private static var canMakeVMs: Bool {
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
     }
 
     var body: some View {
@@ -26,27 +37,26 @@ struct InstallRunnerView: View {
                 Picker("Install on", selection: $target) {
                     Text("This Mac").tag(Target.thisMac)
                     Text("A new OrbStack Linux machine").tag(Target.orbStack)
+                    if Self.canMakeVMs {
+                        Text("A new macOS VM").tag(Target.macVM)
+                    }
                 }
                 .disabled(installer.isWorking)
+                if target == .macVM {
+                    TextField("VM image", text: $image)
+                }
                 TextField("Register to", text: $place, prompt: Text("https://github.com/your-org"))
                 TextField("Name", text: $name)
                 TextField("Extra labels", text: $labels, prompt: Text("Comma separated, such as xcode"))
                 TextField("Runner group", text: $group)
             } footer: {
-                Text(target == .thisMac ? """
-                The runner gets the labels self-hosted, macOS and its chip on its own. It's \
-                installed in \(AppSettings.shared.runnersFolder) (you can change this in \
-                Settings) as a service that starts at login, and Runner Keeper keeps it running. Your GitHub token needs the permission \
-                Self-hosted runners: Read and write.
-                """ : """
-                Runner Keeper makes an Ubuntu machine in OrbStack named after the runner, and \
-                installs the Linux runner in it as a service. It gets the labels self-hosted, \
-                Linux and its chip on its own. OrbStack has to be running for it to work, and \
-                Runner Keeper starts it when it isn't. Your GitHub token needs the permission \
-                Self-hosted runners: Read and write.
-                """)
+                Text(footer)
             }
 
+            if target == .macVM, !TartCLI.isInstalled {
+                Text("Tart isn't installed on this Mac. You can install it with Homebrew: brew install cirruslabs/cli/tart")
+                    .foregroundStyle(.secondary)
+            }
             if target == .orbStack, !OrbCtl.isInstalled {
                 Text("OrbStack isn't installed on this Mac.")
                     .foregroundStyle(.secondary)
@@ -76,7 +86,8 @@ struct InstallRunnerView: View {
                 Button("Install Runner") { install() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(installer.isWorking || !hasToken || name.isEmpty || place.isEmpty
-                              || (target == .orbStack && !OrbCtl.isInstalled))
+                              || (target == .orbStack && !OrbCtl.isInstalled)
+                              || (target == .macVM && !TartCLI.isInstalled))
             }
         }
         .formStyle(.grouped)
@@ -95,6 +106,34 @@ struct InstallRunnerView: View {
         }
     }
 
+    private var footer: String {
+        let token = "Your GitHub token needs the permission Self-hosted runners: Read and write."
+        switch target {
+        case .thisMac:
+            return """
+            The runner gets the labels self-hosted, macOS and its chip on its own. It's \
+            installed in \(AppSettings.shared.runnersFolder) (you can change this in \
+            Settings) as a service that starts at login, and Runner Keeper keeps it running. \(token)
+            """
+        case .orbStack:
+            return """
+            Runner Keeper makes an Ubuntu machine in OrbStack named after the runner, and \
+            installs the Linux runner in it as a service. It gets the labels self-hosted, \
+            Linux and its chip on its own. OrbStack has to be running for it to work, and \
+            Runner Keeper starts it when it isn't. \(token)
+            """
+        case .macVM:
+            return """
+            Runner Keeper makes a macOS VM with Tart from the image above (macOS with Xcode, \
+            about 60 GB or more), with \(Tart.defaultCPUCount) CPU cores and \
+            \(Tart.defaultMemoryMB / 1024) GB of memory, and installs the runner in it as a \
+            service. The VM goes in \(Tart.home(inRunnersFolder: AppSettings.shared.runnersFolder)), \
+            on the same drive as your runners, and Runner Keeper keeps it running. macOS runs \
+            at most two VMs at a time. Jobs in a VM keep nothing on the Mac itself. \(token)
+            """
+        }
+    }
+
     private func isDone(_ index: Int) -> Bool {
         index < installer.steps.count - 1 || installer.finished
     }
@@ -106,6 +145,9 @@ struct InstallRunnerView: View {
             switch target {
             case .thisMac: Task { await installer.install(request) }
             case .orbStack: Task { await installer.installInOrbStack(request) }
+            case .macVM:
+                let image = image
+                Task { await installer.installInVM(request, image: image) }
             }
         } catch let issue as RunnerInstallRequest.Problem {
             problem = issue.message

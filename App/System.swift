@@ -14,12 +14,17 @@ struct ShellResult: Sendable {
 
 enum Shell {
     /// Runs a tool off the main thread and returns its exit status and combined output.
-    static func run(_ executable: String, _ arguments: [String], in directory: String? = nil) async -> ShellResult {
+    /// `environment` adds to the app's own environment.
+    static func run(_ executable: String, _ arguments: [String], in directory: String? = nil,
+                    environment: [String: String] = [:]) async -> ShellResult {
         await Task.detached(priority: .utility) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
             if let directory { process.currentDirectoryURL = URL(fileURLWithPath: directory) }
+            if !environment.isEmpty {
+                process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+            }
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe

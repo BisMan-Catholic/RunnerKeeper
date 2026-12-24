@@ -14,7 +14,8 @@ Built with XcodeGen. Read this before changing anything.
   `System.swift` wraps `launchctl`, `libproc`, `pmset`/`fdesetup` and the
   runner's files; `GitHub.swift` has the API client and the keychain token;
   `RunnerInstaller` and `InstallRunnerView` install and remove runners, on the
-  Mac or in OrbStack; `OrbStackControl.swift` runs `orbctl`.
+  Mac, in OrbStack or in a Tart VM; `OrbStackControl.swift` runs `orbctl` and
+  `TartControl.swift` runs `tart` and each VM's LaunchAgent.
 - `Packages/RunnerKeeperCore/`: everything that needs no AppKit (service
   plists, `.runner`, `launchctl print`, the service log, `pmset`, GitHub's
   runner list, and `RunnerWatchdog`, the restart rules). Its tests run on
@@ -101,9 +102,24 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
   `AppSettings.orbMachines`; it never touches other machines. The scripts in
   `OrbStack.swift` take every value as an argument (`bash -c script bash
   args…`), never pasted in. A probe reports the unit's state, the runner's
-  processes and the journal as `key=value` lines that `OrbProbe` reads, so the
+  processes and the journal as `key=value` lines that `GuestProbe` reads, so the
   same `RunnerWatchdog` rules apply. Checking a stopped machine would start it,
   so Runner Keeper only probes machines that `orbctl list` shows running.
+- macOS VM runners (Apple silicon only): one Tart VM per runner, named after
+  it (`Tart.vmName`), cloned from `Tart.defaultImage` (editable in the
+  window), with the runner in the VM user's `~/actions-runner` as a launchd
+  service from `svc.sh`. Each VM's disk is in `TART_HOME` =
+  `<runners folder>/.tart`, recorded per VM in `AppSettings.tartVMs`, so
+  changing the runners folder later doesn't lose them. A LaunchAgent
+  (`com.bismanautomations.runnerkeeper.vm.<name>`, `Tart.launchAgentPlist`)
+  runs `tart run --no-graphics` with KeepAlive, waits while the drive is
+  missing, and shuts the VM down with `tart stop` when unloaded. Runner Keeper
+  reaches inside with `tart exec`, which needs the Tart Guest Agent (in Cirrus
+  Labs' non-vanilla images); the probe reports `launchctl print` as
+  `launchctl_status`/`launchctl`. A VM that's running but doesn't answer shows
+  as starting for five minutes, then needs attention. macOS allows two macOS
+  VMs at once (`Tart.maximumRunningVMs`); install checks all Tart folders it
+  knows and Tart's default one.
 - The GitHub token lives only in the keychain and is only sent to the
   runner's own GitHub API host.
 

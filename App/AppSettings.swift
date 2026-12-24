@@ -58,6 +58,11 @@ final class AppSettings {
         didSet { defaults.set(orbMachines, forKey: Key.orbMachines) }
     }
 
+    /// macOS VMs that Runner Keeper made with Tart for a runner.
+    var tartVMs: [TartRunnerVM] {
+        didSet { defaults.set(try? JSONEncoder().encode(tartVMs), forKey: Key.tartVMs) }
+    }
+
     /// Runners (by service label or folder) the person stopped or chose not to keep running.
     var leftAlone: Set<String> {
         didSet { defaults.set(Array(leftAlone).sorted(), forKey: Key.leftAlone) }
@@ -77,6 +82,7 @@ final class AppSettings {
         static let orbMachines = "orbMachines"
         static let runnersFolder = "runnersFolder"
         static let installedRoots = "installedRoots"
+        static let tartVMs = "tartVMs"
     }
 
     private init() {
@@ -95,6 +101,8 @@ final class AppSettings {
         orbMachines = defaults.stringArray(forKey: Key.orbMachines) ?? []
         runnersFolder = defaults.string(forKey: Key.runnersFolder) ?? Self.defaultRunnersFolder
         installedRoots = defaults.stringArray(forKey: Key.installedRoots) ?? []
+        tartVMs = defaults.data(forKey: Key.tartVMs)
+            .flatMap { try? JSONDecoder().decode([TartRunnerVM].self, from: $0) } ?? []
     }
 }
 

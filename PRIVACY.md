@@ -12,6 +12,7 @@ Runner Keeper doesn't collect, store or share any of your data with the develope
 - **Running processes**, to see whether each runner's process is running.
 - **Drives**, to show how much space is free where runners live, and to read and install runners on an external drive if you pick one.
 - **OrbStack**, only for runners you install in OrbStack: Runner Keeper uses OrbStack's `orbctl` to create, start, check and delete those machines, and reads the runner's files and service log inside them.
+- **Tart**, only for runners you install in a macOS VM: Runner Keeper uses Tart's `tart` command to download the VM image you choose, create, start, check and delete those VMs, and to read the runner's files and service log inside them. It adds a LaunchAgent for each of those VMs to keep it running.
 - **Power and login settings**, read with `pmset` and `fdesetup` and from the login window's settings, to warn about settings that keep runners from coming back.
 - **GitHub**, only if you add a token: Runner Keeper sends the token to GitHub's API to read your runners' status, and, when you install or remove a runner, to get the one-time token that registers or removes it. When you install a runner, it downloads the runner from GitHub's own releases. Nothing else is sent.
 

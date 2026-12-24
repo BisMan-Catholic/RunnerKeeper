@@ -13,18 +13,46 @@ struct RunnerItem: Identifiable, Equatable {
     var health: RunnerHealth
     var lastRestart: Date?
     var lastError: String?
-    /// The OrbStack machine, for a Linux runner Runner Keeper installed there.
-    var orbMachine: String? = nil
+    /// The OrbStack machine or macOS VM, for a runner Runner Keeper installed in one.
+    var guest: Guest? = nil
 
     var name: String {
-        registration?.name ?? orbMachine ?? service?.label ?? URL(fileURLWithPath: root).lastPathComponent
+        registration?.name ?? guest?.machine ?? service?.label ?? URL(fileURLWithPath: root).lastPathComponent
     }
-
-    /// The id of an OrbStack machine's runner.
-    static func orbID(_ machine: String) -> String { "orbstack:" + machine }
 
     /// Where it's registered, such as `MyOrg`.
     var scopeName: String? { registration?.scope?.displayName }
+}
+
+/// Where a runner Runner Keeper installed outside the Mac itself runs.
+enum Guest: Hashable, Sendable {
+    /// A Linux machine in OrbStack.
+    case orbStack(String)
+    /// A macOS VM made with Tart.
+    case tartVM(TartRunnerVM)
+
+    var machine: String {
+        switch self {
+        case .orbStack(let machine): machine
+        case .tartVM(let vm): vm.name
+        }
+    }
+
+    /// The runner's id in the menu.
+    var id: String {
+        switch self {
+        case .orbStack(let machine): "orbstack:" + machine
+        case .tartVM(let vm): "tart:" + vm.name
+        }
+    }
+
+    /// What to call it in the menu, such as "OrbStack machine".
+    var kind: String {
+        switch self {
+        case .orbStack: "OrbStack machine"
+        case .tartVM: "VM"
+        }
+    }
 }
 
 /// Finds the runners on this Mac, checks them on a timer and after wake or a network
@@ -48,8 +76,10 @@ final class RunnerMonitor {
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var networkWasDown = false
     @ObservationIgnored private var wakeObserver: (any NSObjectProtocol)?
-    /// The last registration read from each OrbStack machine, for when it's stopped.
-    @ObservationIgnored private var orbRegistrations: [String: RunnerRegistration] = [:]
+    /// The last registration read from each guest, by runner id, for when it's stopped.
+    @ObservationIgnored private var guestRegistrations: [String: RunnerRegistration] = [:]
+    /// When each running guest stopped answering, by runner id.
+    @ObservationIgnored private var unreachableSince: [String: Date] = [:]
 
     private init() {}
 
@@ -124,34 +154,58 @@ final class RunnerMonitor {
         let coveredRoots = Set(services.map { Self.normalized($0.runnerRoot) })
         let loneFolders = AppSettings.shared.extraFolders.filter { !coveredRoots.contains(Self.normalized($0)) }
         let processes = ProcessScanner.executablePaths()
-        disks = Self.diskSpaces(for: ["/"] + services.map(\.runnerRoot) + loneFolders)
 
-        // OrbStack machines Runner Keeper installed runners in.
+        // Guests (OrbStack machines and macOS VMs) Runner Keeper installed runners in.
+        var guestChecks: [GuestCheck] = []
         let machines = AppSettings.shared.orbMachines
-        var orbStackUp = true
-        var machineStates: [String: OrbStack.MachineState] = [:]
-        var probes: [String: OrbProbe] = [:]
         if !machines.isEmpty {
-            orbStackUp = await OrbCtl.isOrbStackRunning()
+            let orbStackUp = await OrbCtl.isOrbStackRunning()
             var list = ""
             if orbStackUp { list = await OrbCtl.machineList() }
             for machine in machines {
-                let state = orbStackUp ? OrbStack.state(ofMachine: machine, inList: list) : .stopped
-                machineStates[machine] = state
-                if state == .running {
-                    let output = await OrbCtl.script(OrbStack.probeScript, in: machine).output
-                    let probe = OrbProbe.parse(output)
-                    probes[machine] = probe
-                    if let registration = probe.registration { orbRegistrations[machine] = registration }
+                var check = GuestCheck(guest: .orbStack(machine),
+                                       state: orbStackUp ? OrbStack.state(ofMachine: machine, inList: list) : .stopped,
+                                       hostDown: orbStackUp ? nil : "OrbStack isn't running")
+                if check.state == .running {
+                    let result = await OrbCtl.script(OrbStack.probeScript, in: machine)
+                    check.probe = result.output.contains("folder=") ? GuestProbe.parse(result.output) : nil
                 }
+                guestChecks.append(check)
             }
         }
+        let vms = AppSettings.shared.tartVMs
+        var vmLists: [String: [Tart.VM]] = [:]
+        for home in Set(vms.map(\.home)) where FileManager.default.fileExists(atPath: home) {
+            vmLists[home] = await TartCLI.list(home: home)
+        }
+        for vm in vms {
+            var check: GuestCheck
+            if !FileManager.default.fileExists(atPath: vm.home) {
+                check = GuestCheck(guest: .tartVM(vm), state: .stopped,
+                                   hostDown: "Its VM's drive isn't connected")
+            } else if let list = vmLists[vm.home] {
+                check = GuestCheck(guest: .tartVM(vm), state: Tart.state(ofVM: vm.name, in: list))
+            } else {
+                check = GuestCheck(guest: .tartVM(vm), state: .stopped,
+                                   hostDown: TartCLI.isInstalled ? "Tart didn't answer" : "Tart isn't installed")
+            }
+            if check.state == .running {
+                let result = await TartCLI.script(Tart.probeScript, in: vm)
+                check.probe = result.output.contains("folder=") ? GuestProbe.parse(result.output) : nil
+            }
+            guestChecks.append(check)
+        }
+        for check in guestChecks {
+            if let registration = check.probe?.registration { guestRegistrations[check.guest.id] = registration }
+        }
+        disks = Self.diskSpaces(for: ["/"] + services.map(\.runnerRoot) + loneFolders
+                                + Set(vms.map(\.home)).sorted())
 
         var lookups = (services.map(\.runnerRoot) + loneFolders).compactMap { root in
             RunnerFiles.registration(in: root).map { (Self.normalized(root), $0) }
         }
-        for machine in machines {
-            if let registration = orbRegistrations[machine] { lookups.append((RunnerItem.orbID(machine), registration)) }
+        for check in guestChecks {
+            if let registration = guestRegistrations[check.guest.id] { lookups.append((check.guest.id, registration)) }
         }
         let github = await githubStatuses(for: lookups)
         let now = Date()
@@ -163,9 +217,8 @@ final class RunnerMonitor {
         for folder in loneFolders {
             items.append(checkFolder(folder, processes: processes, github: github))
         }
-        for machine in machines {
-            items.append(await checkOrbMachine(machine, orbStackUp: orbStackUp, state: machineStates[machine] ?? .missing,
-                                               probe: probes[machine], github: github, at: now))
+        for check in guestChecks {
+            items.append(await checkGuest(check, github: github, at: now))
         }
 
         let previous = Dictionary(uniqueKeysWithValues: runners.map { ($0.id, $0) })
@@ -254,26 +307,48 @@ final class RunnerMonitor {
         return RunnerItem(id: folder, root: folder, service: nil, registration: registration, health: health)
     }
 
-    /// GitHub's status for each runner folder, keyed by folder. One request per
-    /// organization or repository. Empty without a token.
-    /// A Linux runner in an OrbStack machine. Starts OrbStack or the machine when they're
-    /// stopped, and starts or restarts the runner's systemd unit inside it.
-    private func checkOrbMachine(_ machine: String, orbStackUp: Bool, state: OrbStack.MachineState,
-                                 probe: OrbProbe?, github: [String: GitHubRunnerStatus], at now: Date) async -> RunnerItem {
-        let id = RunnerItem.orbID(machine)
-        let registration = probe?.registration ?? orbRegistrations[machine]
+    /// What `check()` found about one guest before judging it.
+    struct GuestCheck {
+        let guest: Guest
+        var state: GuestState
+        /// Why OrbStack or a VM's Tart folder can't be reached, when it can't.
+        var hostDown: String? = nil
+        /// What the probe script found, or nil when the guest isn't running or didn't answer.
+        var probe: GuestProbe? = nil
+    }
+
+    /// A runner in an OrbStack machine or a macOS VM. Starts OrbStack, the machine or the VM
+    /// when they're stopped, and starts or restarts the runner's service inside.
+    private func checkGuest(_ check: GuestCheck, github: [String: GitHubRunnerStatus], at now: Date) async -> RunnerItem {
+        let guest = check.guest
+        let id = guest.id
+        let probe = check.probe
+        let registration = probe?.registration ?? guestRegistrations[id]
         var item = RunnerItem(id: id, root: id, service: nil, registration: registration, health: .starting("Checking"),
                               lastRestart: watchdogs[id]?.lastRestart,
-                              lastError: runners.first(where: { $0.id == id })?.lastError, orbMachine: machine)
+                              lastError: runners.first(where: { $0.id == id })?.lastError, guest: guest)
 
-        if orbStackUp, state == .missing {
-            item.health = .needsAttention("Its OrbStack machine is gone. Remove it here and install it again.")
+        if check.hostDown == nil, check.state == .missing {
+            item.health = .needsAttention("Its \(guest.kind) is gone. Remove it here and install it again.")
             return item
         }
         if let probe, !probe.folderExists || probe.unit == nil {
-            item.health = .needsAttention("There's no runner service in this machine. Remove it here and install it again.")
+            item.health = .needsAttention("There's no runner service in its \(guest.kind). Remove it here and install it again.")
             return item
         }
+        let leftAlone = AppSettings.shared.leftAlone.contains(id)
+        if check.state == .running, probe == nil {
+            // Running, but nothing inside answered: still starting up, or stuck.
+            let since = unreachableSince[id] ?? now
+            unreachableSince[id] = since
+            if leftAlone || now.timeIntervalSince(since) < 300 {
+                item.health = .starting("Waiting for its \(guest.kind) to answer")
+            } else {
+                item.health = .needsAttention("Its \(guest.kind) is running, but Runner Keeper can't reach inside it. Try Restart Now.")
+            }
+            return item
+        }
+        unreachableSince[id] = nil
 
         let observation: RunnerObservation
         if let probe {
@@ -282,27 +357,29 @@ final class RunnerMonitor {
                 listenerRunning: probe.listenerRunning, workerRunning: probe.workerRunning, log: probe.log,
                 github: github[id])
         } else {
-            // OrbStack or the machine is stopped: nothing inside can be read.
+            // OrbStack, the machine or the VM is stopped: nothing inside can be read.
             observation = RunnerObservation(
-                registration: registration ?? RunnerRegistration(name: machine, poolName: nil, gitHubURL: ""),
+                registration: registration ?? RunnerRegistration(name: guest.machine, poolName: nil, gitHubURL: ""),
                 hasCredentials: true, service: .stopped(lastExitCode: nil),
                 listenerRunning: false, workerRunning: false)
         }
 
-        let leftAlone = AppSettings.shared.leftAlone.contains(id)
+        // A VM whose drive isn't connected can't be started, so don't try.
+        var canStart = true
+        if case .tartVM = guest, check.hostDown != nil { canStart = false }
         var watchdog = watchdogs[id] ?? RunnerWatchdog()
         var decision = watchdog.evaluate(observation, at: now,
-                                         autoRestart: AppSettings.shared.autoRestart && !leftAlone)
+                                         autoRestart: AppSettings.shared.autoRestart && !leftAlone && canStart)
         if leftAlone, case .offline = decision.health { decision = WatchdogDecision(health: .leftStopped) }
-        if !orbStackUp, case .offline = decision.health {
-            decision.health = .offline("OrbStack isn't running")
-        } else if state == .stopped, case .offline = decision.health {
-            decision.health = .offline("Its OrbStack machine is stopped")
+        if let hostDown = check.hostDown, case .offline = decision.health {
+            decision.health = .offline(hostDown)
+        } else if check.state == .stopped, case .offline = decision.health {
+            decision.health = .offline("Its \(guest.kind) is stopped")
         }
         item.health = decision.health
 
         if let action = decision.action {
-            let result = await performOrb(action, machine: machine, orbStackUp: orbStackUp, state: state)
+            let result = await performGuest(action, on: check)
             watchdog.recordRestart(at: now)
             item.lastRestart = now
             if result.succeeded {
@@ -310,7 +387,7 @@ final class RunnerMonitor {
                 item.health = .starting("Started, connecting")
                 Notifier.shared.post(about: id, title: "Restarted \(item.name)", body: decision.health.detail)
             } else {
-                item.lastError = result.trimmedOutput.isEmpty ? "orbctl failed (\(result.status))" : result.trimmedOutput
+                item.lastError = result.trimmedOutput.isEmpty ? "Couldn't start it (\(result.status))" : result.trimmedOutput
                 Notifier.shared.post(about: id, title: "Couldn't restart \(item.name)", body: item.lastError, urgent: true)
             }
         }
@@ -318,13 +395,19 @@ final class RunnerMonitor {
         return item
     }
 
-    /// Starts OrbStack, then the machine, then the runner's unit, whichever is down first.
-    private func performOrb(_ action: RestartAction, machine: String, orbStackUp: Bool,
-                            state: OrbStack.MachineState) async -> ShellResult {
-        if !orbStackUp { return await OrbCtl.startOrbStack() }
-        if state == .stopped { return await OrbCtl.run(["start", machine]) }
-        return await OrbCtl.script(OrbStack.serviceScript, in: machine,
-                                   arguments: [action == .restart ? "restart" : "start"])
+    /// Starts whatever is down first: OrbStack, the machine or VM, then the runner's service.
+    private func performGuest(_ action: RestartAction, on check: GuestCheck) async -> ShellResult {
+        let argument = action == .restart ? "restart" : "start"
+        switch check.guest {
+        case .orbStack(let machine):
+            if check.hostDown != nil { return await OrbCtl.startOrbStack() }
+            if check.state == .stopped { return await OrbCtl.run(["start", machine]) }
+            return await OrbCtl.script(OrbStack.serviceScript, in: machine, arguments: [argument])
+        case .tartVM(let vm):
+            if let hostDown = check.hostDown { return ShellResult(status: -1, output: hostDown) }
+            if check.state == .stopped { return await TartCLI.startAgent(for: vm) }
+            return await TartCLI.script(Tart.serviceScript, in: vm, arguments: [argument])
+        }
     }
 
     /// GitHub's status for each runner, keyed as given. One request per organization or
@@ -382,18 +465,30 @@ final class RunnerMonitor {
     /// Restarts a runner now, whatever the watchdog thinks.
     func restartNow(_ id: String) async {
         guard let item = runners.first(where: { $0.id == id }) else { return }
-        if let machine = item.orbMachine {
+        if let guest = item.guest {
             AppSettings.shared.leftAlone.remove(id)
             let result: ShellResult
-            let orbStackUp = await OrbCtl.isOrbStackRunning()
-            var machineList = ""
-            if orbStackUp { machineList = await OrbCtl.machineList() }
-            if !orbStackUp {
-                result = await OrbCtl.startOrbStack()
-            } else if OrbStack.state(ofMachine: machine, inList: machineList) != .running {
-                result = await OrbCtl.run(["start", machine])
-            } else {
-                result = await OrbCtl.script(OrbStack.serviceScript, in: machine, arguments: ["restart"])
+            switch guest {
+            case .orbStack(let machine):
+                let orbStackUp = await OrbCtl.isOrbStackRunning()
+                var machineList = ""
+                if orbStackUp { machineList = await OrbCtl.machineList() }
+                if !orbStackUp {
+                    result = await OrbCtl.startOrbStack()
+                } else if OrbStack.state(ofMachine: machine, inList: machineList) != .running {
+                    result = await OrbCtl.run(["start", machine])
+                } else {
+                    result = await OrbCtl.script(OrbStack.serviceScript, in: machine, arguments: ["restart"])
+                }
+            case .tartVM(let vm):
+                if !FileManager.default.fileExists(atPath: vm.home) {
+                    result = ShellResult(status: -1, output: "Its VM's drive isn't connected.")
+                } else if await TartCLI.canReach(vm) {
+                    result = await TartCLI.script(Tart.serviceScript, in: vm, arguments: ["restart"])
+                } else {
+                    // Stopped, or running but not answering: start the VM again.
+                    result = await TartCLI.startAgent(for: vm, restart: true)
+                }
             }
             watchdogs[id, default: RunnerWatchdog()].recordRestart(at: Date())
             setError(result.succeeded ? nil : result.trimmedOutput, for: id)
@@ -421,9 +516,13 @@ final class RunnerMonitor {
 
     /// Stops a runner and leaves it stopped until the person starts it again.
     func stop(_ id: String) async {
-        if let machine = runners.first(where: { $0.id == id })?.orbMachine {
+        if let guest = runners.first(where: { $0.id == id })?.guest {
             AppSettings.shared.leftAlone.insert(id)
-            let result = await OrbCtl.run(["stop", machine])
+            let result: ShellResult
+            switch guest {
+            case .orbStack(let machine): result = await OrbCtl.run(["stop", machine])
+            case .tartVM(let vm): result = await TartCLI.stopAgent(for: vm)
+            }
             setError(result.succeeded ? nil : result.trimmedOutput, for: id)
             await check()
             return

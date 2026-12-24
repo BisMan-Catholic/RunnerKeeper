@@ -177,10 +177,18 @@ release.
    without the zip, the workflow runs again and attaches it.
 
 It needs the organization's `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`
-and `ASC_KEY_P8` secrets, plus two of the repository's own:
-`DEVELOPER_ID_CERTIFICATE_P12` (the base64 of an exported Developer ID
-Application certificate with its private key) and
-`DEVELOPER_ID_CERTIFICATE_PASSWORD` (the password it was exported with).
+and `ASC_KEY_P8` secrets, and a Developer ID Application certificate with its
+private key, from either of these pairs:
+
+- `DEVELOPER_ID_CERTIFICATE_P12` and `DEVELOPER_ID_CERTIFICATE_PASSWORD`, if
+  set (the base64 of the exported .p12, and its password).
+- Otherwise the organization's `SIGNING_CERTIFICATES_P12` and
+  `SIGNING_CERTIFICATES_PASSWORD`. To use these, export one .p12 with both
+  the Apple Development and the Developer ID Application certificates, so the
+  App Store builds keep working.
+
+The workflow stops before building if the .p12 has no Developer ID
+Application certificate for the team.
 
 ## License
 

@@ -30,8 +30,10 @@ jobs:
       - name: Check the version, the release and the secrets
         env:
           PUBLISHED_TAG: ${{ github.event.release.tag_name }}
-          CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          SIGNING_P12: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_CERTIFICATES_PASSWORD }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -51,17 +53,30 @@ jobs:
             exit 1
           fi
           ASSET="Runner-Keeper-$VERSION.zip"
-          if [ -n "$PUBLISHED_TAG" ] && gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$ASSET"; then
+          ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          if [ -n "$PUBLISHED_TAG" ] && grep -qx "$ASSET" <<<"$ASSETS"; then
             echo "$ASSET is already attached to $TAG, so there's nothing to do."
             echo "SKIP=true" >> "$GITHUB_ENV"
             exit 0
+          fi
+          # The certificate comes from DEVELOPER_ID_CERTIFICATE_* when set, otherwise from
+          # the organization's SIGNING_CERTIFICATES_*. Either .p12 must hold a Developer ID
+          # Application certificate, which the next step checks.
+          if [ -n "$DEVELOPER_ID_P12" ]; then
+            CERTIFICATE_P12="$DEVELOPER_ID_P12"; CERTIFICATE_PASSWORD="$DEVELOPER_ID_PASSWORD"
+            echo "Using DEVELOPER_ID_CERTIFICATE_P12."
+          else
+            CERTIFICATE_P12="$SIGNING_P12"; CERTIFICATE_PASSWORD="$SIGNING_PASSWORD"
+            echo "DEVELOPER_ID_CERTIFICATE_P12 isn't set, so using SIGNING_CERTIFICATES_P12."
           fi
           missing=""
           for name in CERTIFICATE_P12 CERTIFICATE_PASSWORD ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID TEAM_ID; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing secrets:$missing. Nothing was built or attached; see Releases in README.md."
+            missing="${missing/ CERTIFICATE_P12/ a certificate (DEVELOPER_ID_CERTIFICATE_P12 or SIGNING_CERTIFICATES_P12)}"
+            missing="${missing/ CERTIFICATE_PASSWORD/ its password}"
+            echo "::error::Missing:$missing. Nothing was built or attached; see Releases in README.md."
             exit 1
           fi
           {
@@ -74,9 +89,19 @@ jobs:
       - name: Install signing certificate
         if: env.SKIP != 'true'
         env:
-          CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          SIGNING_P12: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_CERTIFICATES_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          if [ -n "$DEVELOPER_ID_P12" ]; then
+            CERTIFICATE_P12="$DEVELOPER_ID_P12"; CERTIFICATE_PASSWORD="$DEVELOPER_ID_PASSWORD"
+            SOURCE=DEVELOPER_ID_CERTIFICATE_P12
+          else
+            CERTIFICATE_P12="$SIGNING_P12"; CERTIFICATE_PASSWORD="$SIGNING_PASSWORD"
+            SOURCE=SIGNING_CERTIFICATES_P12
+          fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           KEYCHAIN_PASSWORD="$(uuidgen)"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
@@ -89,6 +114,13 @@ jobs:
             -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/certificate.p12"
+          # Apple only notarizes apps signed with Developer ID Application, so stop here
+          # if the .p12 doesn't hold one for this team.
+          IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN")"
+          if ! grep -q "Developer ID Application: .*($TEAM_ID)" <<<"$IDENTITIES"; then
+            echo "::error::$SOURCE has no Developer ID Application certificate for team $TEAM_ID. Export a .p12 that includes it (see Releases in README.md). Nothing was built or attached."
+            exit 1
+          fi
 
       - name: Generate Xcode project
         if: env.SKIP != 'true'

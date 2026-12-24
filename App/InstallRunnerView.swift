@@ -149,10 +149,9 @@ struct InstallRunnerView: View {
                 let image = image
                 Task { await installer.installInVM(request, image: image) }
             }
-        } catch let issue as RunnerInstallRequest.Problem {
-            problem = issue.message
         } catch {
-            problem = error.localizedDescription
+            // RunnerInstallRequest's init throws only RunnerInstallRequest.Problem.
+            problem = error.message
         }
     }
 }

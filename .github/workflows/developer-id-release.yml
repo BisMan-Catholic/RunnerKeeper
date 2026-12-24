@@ -144,10 +144,23 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Developer ID Application" \
             OTHER_CODE_SIGN_FLAGS="--timestamp" \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             DEVELOPMENT_TEAM="$TEAM_ID"
           APP="$RUNNER_TEMP/build/Build/Products/Release/Runner Keeper.app"
           codesign --verify --deep --strict "$APP"
+          # Notarization rejects a debugging entitlement and an app without the
+          # hardened runtime, so check both before uploading.
+          ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || true)"
+          if grep -q "get-task-allow" <<<"$ENTITLEMENTS"; then
+            echo "::error::The app is signed with com.apple.security.get-task-allow, which notarization rejects."
+            exit 1
+          fi
+          SIGNATURE="$(codesign -d --verbose=2 "$APP" 2>&1)"
+          if ! grep -q "flags=.*runtime" <<<"$SIGNATURE"; then
+            echo "::error::The app isn't signed with the hardened runtime, which notarization needs."
+            exit 1
+          fi
           # Runner Keeper also runs on Intel Macs, so the app must hold both architectures.
           ARCHS_FOUND="$(lipo -archs "$APP/Contents/MacOS/Runner Keeper")"
           echo "Architectures: $ARCHS_FOUND"
@@ -169,10 +182,18 @@ jobs:
         run: |
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/notary.p8"
           ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait \
-            --key "$RUNNER_TEMP/notary.p8" \
-            --key-id "$ASC_KEY_ID" \
-            --issuer "$ASC_ISSUER_ID"
+          AUTH=(--key "$RUNNER_TEMP/notary.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+          RESULT="$(xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait --output-format json "${AUTH[@]}" || true)"
+          echo "$RESULT"
+          SUBMISSION="$(jq -r '.id // empty' <<<"$RESULT")"
+          STATUS="$(jq -r '.status // empty' <<<"$RESULT")"
+          if [ "$STATUS" != "Accepted" ]; then
+            echo "::error::Notarization status: ${STATUS:-unknown}. Apple's log follows."
+            if [ -n "$SUBMISSION" ]; then
+              xcrun notarytool log "$SUBMISSION" "${AUTH[@]}" || true
+            fi
+            exit 1
+          fi
           xcrun stapler staple "$APP"
           spctl --assess --type execute --verbose "$APP"
 

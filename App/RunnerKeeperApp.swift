@@ -163,7 +163,22 @@ private struct RunnerSubmenu: View {
 
             Divider()
 
-            if let service = runner.service {
+            if runner.orbMachine != nil {
+                if runner.health == .leftStopped {
+                    Button("Start") { Task { await monitor.restartNow(runner.id) } }
+                } else {
+                    Button("Restart Now") { Task { await monitor.restartNow(runner.id) } }
+                    Button("Stop Its Machine and Leave It Stopped") { Task { await monitor.stop(runner.id) } }
+                }
+                Toggle("Keep Running", isOn: Binding(
+                    get: { !settings.leftAlone.contains(runner.id) },
+                    set: { monitor.setKeepRunning($0, for: runner.id) }
+                ))
+                .disabled(!settings.autoRestart)
+                Divider()
+                Button("Remove Runner and Its Machine…") { confirmRemoval() }
+                    .disabled(RunnerInstaller.shared.isWorking)
+            } else if let service = runner.service {
                 if runner.health == .leftStopped {
                     Button("Start") { Task { await monitor.restartNow(runner.id) } }
                 } else {
@@ -186,13 +201,15 @@ private struct RunnerSubmenu: View {
                 Button("Install as Service") { Task { await monitor.installService(for: runner.root) } }
                 Button("Stop Watching This Folder") { monitor.removeFolder(runner.root) }
             }
-            Button("Open Runner Diagnostics") {
-                NSWorkspace.shared.open(URL(fileURLWithPath: runner.root + "/_diag"))
+            if runner.orbMachine == nil {
+                Button("Open Runner Diagnostics") {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: runner.root + "/_diag"))
+                }
+                Button("Show Runner Folder in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: runner.root)])
+                }
             }
-            Button("Show Runner Folder in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: runner.root)])
-            }
-            if RunnerInstaller.manages(runner.root) {
+            if runner.orbMachine == nil, RunnerInstaller.manages(runner.root) {
                 Divider()
                 Button("Remove Runner…") { confirmRemoval() }
                     .disabled(RunnerInstaller.shared.isWorking)
@@ -207,8 +224,11 @@ private struct RunnerSubmenu: View {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Remove \(runner.name)?"
-        alert.informativeText = "Runner Keeper stops its service, removes its registration from GitHub "
-            + "and moves its folder to the Trash. A job it's running is cancelled."
+        alert.informativeText = runner.orbMachine == nil
+            ? "Runner Keeper stops its service, removes its registration from GitHub "
+                + "and moves its folder to the Trash. A job it's running is cancelled."
+            : "Runner Keeper removes its registration from GitHub and deletes its OrbStack "
+                + "machine with everything in it. A job it's running is cancelled."
         alert.addButton(withTitle: "Remove Runner")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true

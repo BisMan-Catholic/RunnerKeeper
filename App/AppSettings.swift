@@ -38,6 +38,11 @@ final class AppSettings {
         didSet { defaults.set(extraFolders, forKey: Key.extraFolders) }
     }
 
+    /// OrbStack machines that Runner Keeper installed a Linux runner in.
+    var orbMachines: [String] {
+        didSet { defaults.set(orbMachines, forKey: Key.orbMachines) }
+    }
+
     /// Runners (by service label or folder) the person stopped or chose not to keep running.
     var leftAlone: Set<String> {
         didSet { defaults.set(Array(leftAlone).sorted(), forKey: Key.leftAlone) }
@@ -54,6 +59,7 @@ final class AppSettings {
         static let checkInterval = "checkInterval"
         static let extraFolders = "extraFolders"
         static let leftAlone = "leftAlone"
+        static let orbMachines = "orbMachines"
     }
 
     private init() {
@@ -69,6 +75,7 @@ final class AppSettings {
         checkInterval = max(15, defaults.integer(forKey: Key.checkInterval))
         extraFolders = defaults.stringArray(forKey: Key.extraFolders) ?? []
         leftAlone = Set(defaults.stringArray(forKey: Key.leftAlone) ?? [])
+        orbMachines = defaults.stringArray(forKey: Key.orbMachines) ?? []
     }
 }
 

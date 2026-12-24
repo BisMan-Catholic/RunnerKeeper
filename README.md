@@ -45,6 +45,15 @@ under `~/Library/RunnerKeeper/Runners`. Pick its name, extra labels and runner
 group. **Remove Runner…** undoes it: it removes the service and the
 registration on GitHub, and moves the folder to the Trash.
 
+### Runs Linux runners in OrbStack
+If OrbStack is installed, **Install Runner…** can also make a new Ubuntu
+machine in OrbStack for a runner and install the Linux runner in it as a
+service, so its jobs stay out of the Mac and away from other runners. Runner
+Keeper watches it like any other runner: it starts OrbStack, the machine or the
+runner's service when one stops. **Remove Runner and Its Machine…** removes the
+registration and deletes the machine. OrbStack is free for personal use; check
+its license for other use.
+
 ### Checks with GitHub
 With a GitHub token, it also asks GitHub whether each runner is online, and
 restarts one that's running on the Mac but has shown as offline on GitHub for
@@ -74,7 +83,8 @@ away.
    organization permission **Self-hosted runners**: **Read** lets Runner
    Keeper check GitHub, and **Read and write** also lets it install and remove
    runners. For a repository's runners, use **Administration** instead.
-3. Choose **Install Runner…**, or keep runners you installed yourself with
+3. Choose **Install Runner…**, on this Mac or in a new OrbStack Linux
+   machine, or keep runners you installed yourself with
    `./svc.sh install && ./svc.sh start`: Runner Keeper finds those too.
 4. Fix anything the menu warns about, such as turning on automatic login.
 

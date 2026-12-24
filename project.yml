@@ -47,7 +47,7 @@ targets:
     platform: macOS
     sources:
       - path: App
-    resources:
+      # XcodeGen puts the asset catalog and privacy manifest in Copy Bundle Resources.
       - path: Resources
     dependencies:
       - package: RunnerKeeperCore

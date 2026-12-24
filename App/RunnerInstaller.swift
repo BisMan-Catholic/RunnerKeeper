@@ -151,12 +151,161 @@ final class RunnerInstaller {
         await RunnerMonitor.shared.check()
     }
 
+    // MARK: - OrbStack
+
+    /// Makes a new Ubuntu machine in OrbStack, named after the runner, and installs the
+    /// Linux runner in it as a systemd service. The machine is only for this runner, so
+    /// its jobs stay out of the Mac and out of other runners' way.
+    func installInOrbStack(_ request: RunnerInstallRequest) async {
+        guard !isWorking else { return }
+        reset()
+        isWorking = true
+        defer { isWorking = false }
+
+        guard OrbCtl.isInstalled else {
+            fail("OrbStack isn't installed on this Mac.")
+            return
+        }
+        guard let token = TokenStore.read() else {
+            fail("Add a GitHub token in Settings first. Installing needs the permission Self-hosted runners: Read and write.")
+            return
+        }
+        guard let apiBase = RunnerRegistration(name: request.name, poolName: nil, gitHubURL: request.gitHubURL).apiBaseURL else {
+            fail(RunnerInstallRequest.Problem.badURL.message)
+            return
+        }
+        let machine = OrbStack.machineName(forRunner: request.name)
+        let client = GitHubClient(token: token)
+
+        let orbStackUp = await OrbCtl.isOrbStackRunning()
+        if !orbStackUp {
+            step("Starting OrbStack")
+            let started = await OrbCtl.startOrbStack()
+            guard started.succeeded else {
+                fail("OrbStack didn't start: \(Self.lastLines(started.output))")
+                return
+            }
+        }
+        let existing = await OrbCtl.machineList()
+        guard OrbStack.state(ofMachine: machine, inList: existing) == .missing else {
+            fail("OrbStack already has a machine named \(machine). Pick another runner name.")
+            return
+        }
+
+        step("Finding the latest Linux runner")
+        #if arch(arm64)
+        let platform = RunnerPlatform.linuxArm64
+        #else
+        let platform = RunnerPlatform.linuxX64
+        #endif
+        let release: RunnerRelease
+        do {
+            release = try await client.latestRunnerRelease()
+        } catch {
+            fail("Couldn't read the latest runner release from GitHub: \(describe(error))")
+            return
+        }
+        guard let download = release.download(for: platform) else {
+            fail("Runner \(release.version) has no \(platform.rawValue) download with a checksum, so it wasn't installed.")
+            return
+        }
+
+        step("Creating the Ubuntu machine \(machine)")
+        let create = await OrbCtl.run(["create", "ubuntu", machine])
+        guard create.succeeded else {
+            fail("OrbStack couldn't create the machine: \(Self.lastLines(create.output))")
+            return
+        }
+
+        step("Registering \(request.name) with \(request.scope.displayName)")
+        let registration: String
+        do {
+            registration = try await client.runnerToken(path: request.scope.registrationTokenPath, apiBase: apiBase)
+        } catch {
+            await deleteMachine(machine)
+            fail((error as? GitHubFailure).map { $0 == .forbidden || $0 == .notFound
+                ? "The token can't register runners there. It needs Self-hosted runners: Read and write."
+                : $0.message } ?? "Couldn't reach GitHub: \(error.localizedDescription)")
+            return
+        }
+
+        step("Installing runner \(release.version) and its service in the machine")
+        let install = await OrbCtl.script(
+            OrbStack.installScript, in: machine,
+            arguments: [download.url.absoluteString, download.sha256] + request.configArguments(token: registration))
+        guard install.succeeded else {
+            await deleteMachine(machine)
+            fail("Installing in the machine failed, so the machine was deleted: \(Self.lastLines(install.output))")
+            return
+        }
+
+        if !AppSettings.shared.orbMachines.contains(machine) {
+            AppSettings.shared.orbMachines.append(machine)
+        }
+        step("Installed. Runner Keeper is watching \(request.name) in OrbStack.")
+        finished = true
+        Notifier.shared.post(about: "install-\(request.name)", title: "Installed \(request.name) in OrbStack")
+        await RunnerMonitor.shared.check()
+    }
+
+    /// Removes an OrbStack runner's service and registration, then deletes its machine.
+    private func removeFromOrbStack(_ runner: RunnerItem, machine: String) async {
+        let orbStackUp = await OrbCtl.isOrbStackRunning()
+        if !orbStackUp {
+            step("Starting OrbStack")
+            _ = await OrbCtl.startOrbStack()
+        }
+        let list = await OrbCtl.machineList()
+        if OrbStack.state(ofMachine: machine, inList: list) != .missing,
+           let registration = runner.registration, let scope = registration.scope, let apiBase = registration.apiBaseURL {
+            step("Removing its registration from \(scope.displayName)")
+            guard let token = TokenStore.read() else {
+                fail("Add a GitHub token in Settings to remove the registration.")
+                return
+            }
+            do {
+                let removal = try await GitHubClient(token: token).runnerToken(path: scope.removeTokenPath, apiBase: apiBase)
+                let remove = await OrbCtl.script(OrbStack.removeScript, in: machine, arguments: [removal])
+                if !remove.succeeded {
+                    fail("Removing the runner in the machine failed: \(Self.lastLines(remove.output))")
+                    return
+                }
+            } catch {
+                fail((error as? GitHubFailure).map { $0 == .forbidden || $0 == .notFound
+                    ? "The token can't remove runners there. It needs Self-hosted runners: Read and write."
+                    : $0.message } ?? "Couldn't reach GitHub: \(error.localizedDescription)")
+                return
+            }
+        }
+        step("Deleting the machine \(machine)")
+        await deleteMachine(machine)
+        AppSettings.shared.leftAlone.remove(runner.id)
+        step("Removed \(runner.name).")
+        finished = true
+        await RunnerMonitor.shared.check()
+    }
+
+    private func deleteMachine(_ machine: String) async {
+        _ = await OrbCtl.run(["delete", "-f", machine])
+        AppSettings.shared.orbMachines.removeAll { $0 == machine }
+    }
+
     // MARK: - Remove
 
     /// Stops and removes the service, removes the registration from GitHub, and moves the
-    /// folder to the Trash. Only for runners Runner Keeper installed.
+    /// folder to the Trash (or, in OrbStack, deletes the machine). Only for runners
+    /// Runner Keeper installed.
     func remove(_ runner: RunnerItem) async {
-        guard !isWorking, Self.manages(runner.root) else { return }
+        guard !isWorking else { return }
+        if let machine = runner.orbMachine {
+            guard AppSettings.shared.orbMachines.contains(machine) else { return }
+            reset()
+            isWorking = true
+            defer { isWorking = false }
+            await removeFromOrbStack(runner, machine: machine)
+            return
+        }
+        guard Self.manages(runner.root) else { return }
         reset()
         isWorking = true
         defer { isWorking = false }

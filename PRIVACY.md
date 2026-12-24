@@ -10,6 +10,7 @@ Runner Keeper doesn't collect, store or share any of your data with the develope
 - **Runner folders and logs**, to read each runner's configuration and why it last stopped.
 - **The runners' launchd services**, through `launchctl`, to see whether they're running and to start them again.
 - **Running processes**, to see whether each runner's process is running.
+- **OrbStack**, only for runners you install in OrbStack: Runner Keeper uses OrbStack's `orbctl` to create, start, check and delete those machines, and reads the runner's files and service log inside them.
 - **Power and login settings**, read with `pmset` and `fdesetup` and from the login window's settings, to warn about settings that keep runners from coming back.
 - **GitHub**, only if you add a token: Runner Keeper sends the token to GitHub's API to read your runners' status, and, when you install or remove a runner, to get the one-time token that registers or removes it. When you install a runner, it downloads the runner from GitHub's own releases. Nothing else is sent.
 

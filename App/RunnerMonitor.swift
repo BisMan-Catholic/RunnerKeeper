@@ -13,10 +13,15 @@ struct RunnerItem: Identifiable, Equatable {
     var health: RunnerHealth
     var lastRestart: Date?
     var lastError: String?
+    /// The OrbStack machine, for a Linux runner Runner Keeper installed there.
+    var orbMachine: String? = nil
 
     var name: String {
-        registration?.name ?? service?.label ?? URL(fileURLWithPath: root).lastPathComponent
+        registration?.name ?? orbMachine ?? service?.label ?? URL(fileURLWithPath: root).lastPathComponent
     }
+
+    /// The id of an OrbStack machine's runner.
+    static func orbID(_ machine: String) -> String { "orbstack:" + machine }
 
     /// Where it's registered, such as `MyOrg`.
     var scopeName: String? { registration?.scope?.displayName }
@@ -41,6 +46,8 @@ final class RunnerMonitor {
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var networkWasDown = false
     @ObservationIgnored private var wakeObserver: (any NSObjectProtocol)?
+    /// The last registration read from each OrbStack machine, for when it's stopped.
+    @ObservationIgnored private var orbRegistrations: [String: RunnerRegistration] = [:]
 
     private init() {}
 
@@ -114,7 +121,35 @@ final class RunnerMonitor {
         let coveredRoots = Set(services.map { Self.normalized($0.runnerRoot) })
         let loneFolders = AppSettings.shared.extraFolders.filter { !coveredRoots.contains(Self.normalized($0)) }
         let processes = ProcessScanner.executablePaths()
-        let github = await githubStatuses(for: services.map(\.runnerRoot) + loneFolders)
+
+        // OrbStack machines Runner Keeper installed runners in.
+        let machines = AppSettings.shared.orbMachines
+        var orbStackUp = true
+        var machineStates: [String: OrbStack.MachineState] = [:]
+        var probes: [String: OrbProbe] = [:]
+        if !machines.isEmpty {
+            orbStackUp = await OrbCtl.isOrbStackRunning()
+            var list = ""
+            if orbStackUp { list = await OrbCtl.machineList() }
+            for machine in machines {
+                let state = orbStackUp ? OrbStack.state(ofMachine: machine, inList: list) : .stopped
+                machineStates[machine] = state
+                if state == .running {
+                    let output = await OrbCtl.script(OrbStack.probeScript, in: machine).output
+                    let probe = OrbProbe.parse(output)
+                    probes[machine] = probe
+                    if let registration = probe.registration { orbRegistrations[machine] = registration }
+                }
+            }
+        }
+
+        var lookups = (services.map(\.runnerRoot) + loneFolders).compactMap { root in
+            RunnerFiles.registration(in: root).map { (Self.normalized(root), $0) }
+        }
+        for machine in machines {
+            if let registration = orbRegistrations[machine] { lookups.append((RunnerItem.orbID(machine), registration)) }
+        }
+        let github = await githubStatuses(for: lookups)
         let now = Date()
 
         var items: [RunnerItem] = []
@@ -123,6 +158,10 @@ final class RunnerMonitor {
         }
         for folder in loneFolders {
             items.append(checkFolder(folder, processes: processes, github: github))
+        }
+        for machine in machines {
+            items.append(await checkOrbMachine(machine, orbStackUp: orbStackUp, state: machineStates[machine] ?? .missing,
+                                               probe: probes[machine], github: github, at: now))
         }
 
         let previous = Dictionary(uniqueKeysWithValues: runners.map { ($0.id, $0) })
@@ -207,7 +246,80 @@ final class RunnerMonitor {
 
     /// GitHub's status for each runner folder, keyed by folder. One request per
     /// organization or repository. Empty without a token.
-    private func githubStatuses(for roots: [String]) async -> [String: GitHubRunnerStatus] {
+    /// A Linux runner in an OrbStack machine. Starts OrbStack or the machine when they're
+    /// stopped, and starts or restarts the runner's systemd unit inside it.
+    private func checkOrbMachine(_ machine: String, orbStackUp: Bool, state: OrbStack.MachineState,
+                                 probe: OrbProbe?, github: [String: GitHubRunnerStatus], at now: Date) async -> RunnerItem {
+        let id = RunnerItem.orbID(machine)
+        let registration = probe?.registration ?? orbRegistrations[machine]
+        var item = RunnerItem(id: id, root: id, service: nil, registration: registration, health: .starting("Checking"),
+                              lastRestart: watchdogs[id]?.lastRestart,
+                              lastError: runners.first(where: { $0.id == id })?.lastError, orbMachine: machine)
+
+        if orbStackUp, state == .missing {
+            item.health = .needsAttention("Its OrbStack machine is gone. Remove it here and install it again.")
+            return item
+        }
+        if let probe, !probe.folderExists || probe.unit == nil {
+            item.health = .needsAttention("There's no runner service in this machine. Remove it here and install it again.")
+            return item
+        }
+
+        let observation: RunnerObservation
+        if let probe {
+            observation = RunnerObservation(
+                registration: probe.registration, hasCredentials: probe.hasCredentials, service: probe.service,
+                listenerRunning: probe.listenerRunning, workerRunning: probe.workerRunning, log: probe.log,
+                github: github[id])
+        } else {
+            // OrbStack or the machine is stopped: nothing inside can be read.
+            observation = RunnerObservation(
+                registration: registration ?? RunnerRegistration(name: machine, poolName: nil, gitHubURL: ""),
+                hasCredentials: true, service: .stopped(lastExitCode: nil),
+                listenerRunning: false, workerRunning: false)
+        }
+
+        let leftAlone = AppSettings.shared.leftAlone.contains(id)
+        var watchdog = watchdogs[id] ?? RunnerWatchdog()
+        var decision = watchdog.evaluate(observation, at: now,
+                                         autoRestart: AppSettings.shared.autoRestart && !leftAlone)
+        if leftAlone, case .offline = decision.health { decision = WatchdogDecision(health: .leftStopped) }
+        if !orbStackUp, case .offline = decision.health {
+            decision.health = .offline("OrbStack isn't running")
+        } else if state == .stopped, case .offline = decision.health {
+            decision.health = .offline("Its OrbStack machine is stopped")
+        }
+        item.health = decision.health
+
+        if let action = decision.action {
+            let result = await performOrb(action, machine: machine, orbStackUp: orbStackUp, state: state)
+            watchdog.recordRestart(at: now)
+            item.lastRestart = now
+            if result.succeeded {
+                item.lastError = nil
+                item.health = .starting("Started, connecting")
+                Notifier.shared.post(about: id, title: "Restarted \(item.name)", body: decision.health.detail)
+            } else {
+                item.lastError = result.trimmedOutput.isEmpty ? "orbctl failed (\(result.status))" : result.trimmedOutput
+                Notifier.shared.post(about: id, title: "Couldn't restart \(item.name)", body: item.lastError, urgent: true)
+            }
+        }
+        watchdogs[id] = watchdog
+        return item
+    }
+
+    /// Starts OrbStack, then the machine, then the runner's unit, whichever is down first.
+    private func performOrb(_ action: RestartAction, machine: String, orbStackUp: Bool,
+                            state: OrbStack.MachineState) async -> ShellResult {
+        if !orbStackUp { return await OrbCtl.startOrbStack() }
+        if state == .stopped { return await OrbCtl.run(["start", machine]) }
+        return await OrbCtl.script(OrbStack.serviceScript, in: machine,
+                                   arguments: [action == .restart ? "restart" : "start"])
+    }
+
+    /// GitHub's status for each runner, keyed as given. One request per organization or
+    /// repository. Empty without a token.
+    private func githubStatuses(for lookups: [(String, RunnerRegistration)]) async -> [String: GitHubRunnerStatus] {
         guard let token = TokenStore.read() else {
             githubError = nil
             return [:]
@@ -217,10 +329,8 @@ final class RunnerMonitor {
         var statuses: [String: GitHubRunnerStatus] = [:]
         var failureMessage: String?
 
-        for root in roots {
-            guard let registration = RunnerFiles.registration(in: root),
-                  let scope = registration.scope, let base = registration.apiBaseURL
-            else { continue }
+        for (runnerKey, registration) in lookups {
+            guard let scope = registration.scope, let base = registration.apiBaseURL else { continue }
             let key = base.absoluteString + scope.runnersPath
             if lists[key] == nil {
                 do {
@@ -234,7 +344,7 @@ final class RunnerMonitor {
                 }
             }
             if let list = lists[key] {
-                statuses[Self.normalized(root)] = list.status(ofRunnerNamed: registration.name)
+                statuses[runnerKey] = list.status(ofRunnerNamed: registration.name)
             }
         }
         githubError = failureMessage
@@ -261,7 +371,26 @@ final class RunnerMonitor {
 
     /// Restarts a runner now, whatever the watchdog thinks.
     func restartNow(_ id: String) async {
-        guard let item = runners.first(where: { $0.id == id }), let service = item.service else { return }
+        guard let item = runners.first(where: { $0.id == id }) else { return }
+        if let machine = item.orbMachine {
+            AppSettings.shared.leftAlone.remove(id)
+            let result: ShellResult
+            let orbStackUp = await OrbCtl.isOrbStackRunning()
+            var machineList = ""
+            if orbStackUp { machineList = await OrbCtl.machineList() }
+            if !orbStackUp {
+                result = await OrbCtl.startOrbStack()
+            } else if OrbStack.state(ofMachine: machine, inList: machineList) != .running {
+                result = await OrbCtl.run(["start", machine])
+            } else {
+                result = await OrbCtl.script(OrbStack.serviceScript, in: machine, arguments: ["restart"])
+            }
+            watchdogs[id, default: RunnerWatchdog()].recordRestart(at: Date())
+            setError(result.succeeded ? nil : result.trimmedOutput, for: id)
+            await check()
+            return
+        }
+        guard let service = item.service else { return }
         let state = await Launchd.state(of: service)
         let action: RestartAction = switch state {
         case .notLoaded: .load
@@ -282,6 +411,13 @@ final class RunnerMonitor {
 
     /// Stops a runner and leaves it stopped until the person starts it again.
     func stop(_ id: String) async {
+        if let machine = runners.first(where: { $0.id == id })?.orbMachine {
+            AppSettings.shared.leftAlone.insert(id)
+            let result = await OrbCtl.run(["stop", machine])
+            setError(result.succeeded ? nil : result.trimmedOutput, for: id)
+            await check()
+            return
+        }
         guard let item = runners.first(where: { $0.id == id }), let service = item.service,
               service.domain == .user
         else { return }

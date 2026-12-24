@@ -13,7 +13,8 @@ Built with XcodeGen. Read this before changing anything.
 - `App/`: the app. `RunnerMonitor` runs the checks and acts on them;
   `System.swift` wraps `launchctl`, `libproc`, `pmset`/`fdesetup` and the
   runner's files; `GitHub.swift` has the API client and the keychain token;
-  `RunnerInstaller` and `InstallRunnerView` install and remove runners.
+  `RunnerInstaller` and `InstallRunnerView` install and remove runners, on the
+  Mac or in OrbStack; `OrbStackControl.swift` runs `orbctl`.
 - `Packages/RunnerKeeperCore/`: everything that needs no AppKit (service
   plists, `.runner`, `launchctl print`, the service log, `pmset`, GitHub's
   runner list, and `RunnerWatchdog`, the restart rules). Its tests run on
@@ -85,6 +86,15 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
   the release notes, served from `github.com/actions/runner/releases`. It never
   passes `--replace`, so it can't take over another runner's registration.
 - Remove Runner is offered only for runners in that folder, and asks first.
+- OrbStack runners: one Ubuntu machine per runner, named after it
+  (`OrbStack.machineName`), with the runner in `~/actions-runner` as a systemd
+  unit from `svc.sh`. The machines Runner Keeper made are in
+  `AppSettings.orbMachines`; it never touches other machines. The scripts in
+  `OrbStack.swift` take every value as an argument (`bash -c script bash
+  args…`), never pasted in. A probe reports the unit's state, the runner's
+  processes and the journal as `key=value` lines that `OrbProbe` reads, so the
+  same `RunnerWatchdog` rules apply. Checking a stopped machine would start it,
+  so Runner Keeper only probes machines that `orbctl list` shows running.
 - The GitHub token lives only in the keychain and is only sent to the
   runner's own GitHub API host.
 

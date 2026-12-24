@@ -23,6 +23,9 @@ First release.
 - Install Runner, which downloads the official runner for the Mac's chip,
   checks its SHA-256, registers it and installs its service, and Remove
   Runner for runners it installed.
+- Install a Linux runner in a new OrbStack machine, keep it running (starting
+  OrbStack, the machine or the runner's service when one stops), and remove it
+  with its machine.
 - Runner folders added by hand, with Install as Service.
 - Launch at Login.
 - Runs on Macs with Apple silicon or an Intel processor, on macOS 26 or later.

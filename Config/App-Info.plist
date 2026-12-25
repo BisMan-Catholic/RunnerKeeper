@@ -7,7 +7,7 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/BisMan-Catholic/RunnerKeeper/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>RJbt9o61/UbpkPDhmbQA6yPC+T/9SqCa5ofZi/sxdpA=</string>
+	<string>0/5ZMjlsQv8LumMFnfnMwtCyjG92IpnS1vJK91UEFVo=</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Runner Keeper checks and installs runners that live on an external drive.</string>
 </dict>

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let monitor: RunnerMonitor
     @Bindable var settings: AppSettings
+    @Bindable private var updater = AppUpdater.shared
 
     @State private var token = ""
     @State private var hasToken = TokenStore.hasToken
@@ -98,6 +99,13 @@ struct SettingsView: View {
                 Button("Add Runner Folder…") { monitor.addFolder() }
             } header: {
                 Text("Runner folders added by hand")
+            }
+
+            Section("Updates") {
+                LabeledContent("Version", value: AppUpdater.versionText)
+                Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
             }
         }
         .formStyle(.grouped)

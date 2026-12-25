@@ -98,6 +98,14 @@ xcodebuild build -project RunnerKeeper.xcodeproj -scheme RunnerKeeper \
   connected yet) needs attention and isn't restarted. The menu warns below
   15 GB free (`DiskSpace.warningBytes`) on the startup disk and each runners'
   drive. `NSRemovableVolumesUsageDescription` is in `Config/App-Info.plist`.
+- Updates: Sparkle (`AppUpdater`), feed at the latest release's
+  `appcast.xml` (`SUFeedURL` in `Config/App-Info.plist`), signed with the key
+  whose public half is `SUPublicEDKey` there and whose private half is the
+  `SPARKLE_PRIVATE_KEY` secret. Debug builds don't start the updater.
+  `developer-id-release.yml` re-signs Sparkle's helpers with
+  `Scripts/sign-app.sh`, then writes `appcast.xml` with `sign_update` and
+  attaches it next to the zip. `sparkle:version` is the build number
+  (`CURRENT_PROJECT_VERSION`, the workflow's run number), so it always rises.
 - OrbStack runners: one Ubuntu machine per runner, named after it
   (`OrbStack.machineName`), with the runner in `~/actions-runner` as a systemd
   unit from `svc.sh`. The machines Runner Keeper made are in

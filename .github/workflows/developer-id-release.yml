@@ -38,6 +38,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           if ! command -v gh >/dev/null; then
             brew install gh
@@ -54,8 +55,8 @@ jobs:
           fi
           ASSET="Runner-Keeper-$VERSION.zip"
           ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
-          if [ -n "$PUBLISHED_TAG" ] && grep -qx "$ASSET" <<<"$ASSETS"; then
-            echo "$ASSET is already attached to $TAG, so there's nothing to do."
+          if [ -n "$PUBLISHED_TAG" ] && grep -qx "$ASSET" <<<"$ASSETS" && grep -qx "appcast.xml" <<<"$ASSETS"; then
+            echo "$ASSET and appcast.xml are already attached to $TAG, so there's nothing to do."
             echo "SKIP=true" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -70,7 +71,7 @@ jobs:
             echo "DEVELOPER_ID_CERTIFICATE_P12 isn't set, so using SIGNING_CERTIFICATES_P12."
           fi
           missing=""
-          for name in CERTIFICATE_P12 CERTIFICATE_PASSWORD ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID TEAM_ID; do
+          for name in CERTIFICATE_P12 CERTIFICATE_PASSWORD ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID TEAM_ID SPARKLE_PRIVATE_KEY; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
@@ -121,6 +122,10 @@ jobs:
             echo "::error::$SOURCE has no Developer ID Application certificate for team $TEAM_ID. Export a .p12 that includes it (see Releases in README.md). Nothing was built or attached."
             exit 1
           fi
+          # Sign by the identity's hash, so another Developer ID certificate in the Mac's
+          # own keychain can't make the name ambiguous.
+          IDENTITY="$(grep "Developer ID Application: .*($TEAM_ID)" <<<"$IDENTITIES" | head -n 1 | awk '{print $2}')"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
       - name: Generate Xcode project
         if: env.SKIP != 'true'
@@ -148,7 +153,8 @@ jobs:
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             DEVELOPMENT_TEAM="$TEAM_ID"
           APP="$RUNNER_TEMP/build/Build/Products/Release/Runner Keeper.app"
-          codesign --verify --deep --strict "$APP"
+          # Xcode signs the Sparkle framework but not the helpers inside it.
+          Scripts/sign-app.sh "$APP" "$SIGN_IDENTITY"
           # Notarization rejects a debugging entitlement and an app without the
           # hardened runtime, so check both before uploading.
           ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || true)"
@@ -197,12 +203,43 @@ jobs:
           xcrun stapler staple "$APP"
           spctl --assess --type execute --verbose "$APP"
 
+      # Sparkle in installed copies reads appcast.xml from the latest release, so
+      # publishing the release is what offers the update.
+      - name: Package and sign the update
+        if: env.SKIP != 'true'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/$ASSET"
+          SIGNATURE="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | \
+            "$RUNNER_TEMP/build/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update" \
+            --ed-key-file - "$RUNNER_TEMP/$ASSET")"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
+          MINIMUM="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          cat > "$RUNNER_TEMP/appcast.xml" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>Runner Keeper</title>
+              <item>
+                <title>Version $VERSION</title>
+                <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+                <sparkle:version>$BUILD</sparkle:version>
+                <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>$MINIMUM</sparkle:minimumSystemVersion>
+                <sparkle:fullReleaseNotesLink>https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG</sparkle:fullReleaseNotesLink>
+                <enclosure url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET" $SIGNATURE type="application/octet-stream"/>
+              </item>
+            </channel>
+          </rss>
+          EOF
+          xmllint --noout "$RUNNER_TEMP/appcast.xml"
+
       - name: Attach to the release
         if: env.SKIP != 'true'
         run: |
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/$ASSET"
-          gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber
-          echo "Attached $ASSET to $TAG. Check it, then publish the release." >> "$GITHUB_STEP_SUMMARY"
+          gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" "$RUNNER_TEMP/appcast.xml" --clobber
+          echo "Attached $ASSET and appcast.xml to $TAG. Check them, then publish the release." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove signing material
         if: always()

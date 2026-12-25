@@ -101,6 +101,13 @@ configured again). Each runner's menu shows its state, where it's registered,
 the last restart and any error, with its service log and diagnostics a click
 away.
 
+### Updates itself
+Runner Keeper checks GitHub once a day for a new version and offers to install
+it, using [Sparkle](https://sparkle-project.org). **Settings…** shows the
+version you're running, with **Check for Updates…** and a switch for the daily
+check. Versions before 0.2.0 can't update themselves, so download 0.2.0 once
+by hand.
+
 ## Getting started
 
 1. Open Runner Keeper and turn on **Launch at Login** in its menu.
@@ -122,7 +129,8 @@ it again.
 Runner Keeper doesn't collect anything. It reads the runners' files and logs
 on your Mac and controls their services there. If you add a GitHub token, it's
 kept in your keychain and only sent to GitHub, to read your runners' status.
-There are no analytics, ads or third-party SDKs. Read the full
+To check for updates it reads the latest release's `appcast.xml` from GitHub.
+There are no analytics, ads or tracking SDKs. Read the full
 [privacy policy](PRIVACY.md).
 
 ## Requirements
@@ -173,10 +181,13 @@ release.
 1. Push the release commit (with `MARKETING_VERSION` and its CHANGELOG
    section) to main. **Draft release** makes or refreshes the draft.
 2. Run **Developer ID release** from the Actions tab. It builds main, signs
-   and notarizes the app, and attaches `Runner-Keeper-<version>.zip` to the
-   draft. It stops before building if a secret is missing.
-3. Check the draft has the zip, then publish it. If a release is published
-   without the zip, the workflow runs again and attaches it.
+   and notarizes the app, and attaches `Runner-Keeper-<version>.zip` and
+   Sparkle's `appcast.xml` to the draft. It stops before building if a secret
+   is missing.
+3. Check the draft has both, then publish it. Publishing is what offers the
+   update to installed copies, since they read `appcast.xml` from the latest
+   release. If a release is published without them, the workflow runs again
+   and attaches them.
 
 It needs the organization's `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`
 and `ASC_KEY_P8` secrets, and a Developer ID Application certificate with its
@@ -191,6 +202,11 @@ private key, from either of these pairs:
 
 The workflow stops before building if the .p12 has no Developer ID
 Application certificate for the team.
+
+It also needs `SPARKLE_PRIVATE_KEY`, the private half of the update signing
+key whose public half is `SUPublicEDKey` in `Config/App-Info.plist`. Back that
+key up: if it's lost, installed copies can't verify new versions, and everyone
+has to download the next one by hand.
 
 ## License
 

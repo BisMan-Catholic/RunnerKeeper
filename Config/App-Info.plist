@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/BisMan-Catholic/RunnerKeeper/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>RJbt9o61/UbpkPDhmbQA6yPC+T/9SqCa5ofZi/sxdpA=</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Runner Keeper checks and installs runners that live on an external drive.</string>
 </dict>

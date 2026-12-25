@@ -8,6 +8,7 @@ struct RunnerKeeperApp: App {
         Notifier.shared.start()
         AwakeKeeper.shared.setKeepAwake(AppSettings.shared.keepAwake)
         RunnerMonitor.shared.start()
+        _ = AppUpdater.shared
     }
 
     var body: some Scene {
@@ -115,6 +116,9 @@ private struct RunnerMenu: View {
             .keyboardShortcut(",")
 
         Divider()
+
+        Button("Check for Updates…") { AppUpdater.shared.checkForUpdates() }
+            .disabled(!AppUpdater.shared.canCheckForUpdates)
 
         Button("Quit Runner Keeper") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")

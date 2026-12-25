@@ -4,6 +4,15 @@ All notable changes to Runner Keeper are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- Settings shows the version you're running.
+- Automatic updates with Sparkle: Runner Keeper checks GitHub once a day for a
+  new version and offers to install it. Check for Updates is in the menu and
+  Settings, and Settings can turn the daily check off. Version 0.1.x can't
+  update itself, so install 0.2.0 by hand once.
+
 ## [0.1.1] - 2026-12-24
 
 ### Fixed
@@ -47,5 +56,6 @@ First release.
 - Launch at Login.
 - Runs on Macs with Apple silicon or an Intel processor, on macOS 26 or later.
 
+[0.2.0]: https://github.com/BisMan-Catholic/RunnerKeeper/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/BisMan-Catholic/RunnerKeeper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/BisMan-Catholic/RunnerKeeper/releases/tag/v0.1.0

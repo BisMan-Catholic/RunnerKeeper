@@ -105,6 +105,11 @@ jobs:
           fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          {
+            echo "KEYCHAIN=$KEYCHAIN"
+            echo "KEYCHAIN_PASSWORD=$KEYCHAIN_PASSWORD"
+          } >> "$GITHUB_ENV"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 3600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
@@ -140,6 +145,11 @@ jobs:
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          # Unlock the signing keychain again and sign with its identity by hash, so
+          # codesign can't pick another keychain's certificate or find this one locked
+          # (which shows as errSecInternalComponent).
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
           xcodebuild build \
             -project RunnerKeeper.xcodeproj \
             -scheme RunnerKeeper \
@@ -147,8 +157,8 @@ jobs:
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/build" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Developer ID Application" \
-            OTHER_CODE_SIGN_FLAGS="--timestamp" \
+            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
+            OTHER_CODE_SIGN_FLAGS="--timestamp --keychain $KEYCHAIN" \
             CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             DEVELOPMENT_TEAM="$TEAM_ID"

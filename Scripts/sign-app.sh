@@ -9,8 +9,13 @@ app="$1"
 identity="$2"
 sparkle="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
 
+keychain_args=()
+if [ -n "${KEYCHAIN:-}" ]; then
+  keychain_args=(--keychain "$KEYCHAIN")
+fi
+
 sign() {
-  codesign --force --options runtime --timestamp --sign "$identity" "$@"
+  codesign --force --options runtime --timestamp ${keychain_args[@]+"${keychain_args[@]}"} --sign "$identity" "$@"
 }
 
 sign "$sparkle/XPCServices/Installer.xpc"

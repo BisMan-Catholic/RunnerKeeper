@@ -8,6 +8,11 @@ on:
     # Wednesdays, to catch new Xcode and SDK releases on the runner.
     - cron: "17 9 * * 3"
   workflow_dispatch:
+    inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ jobs:
   build:
     uses: BisMan-Catholic/.github/.github/workflows/app-build.yml@main
     with:
+      self-hosted: ${{ inputs.self-hosted == true }}
       targets: |
         RunnerKeeper macOS
       swift-packages: Packages/RunnerKeeperCore

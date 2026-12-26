@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -11,3 +16,5 @@ permissions:
 jobs:
   draft:
     uses: BisMan-Catholic/.github/.github/workflows/app-draft-release.yml@main
+    with:
+      self-hosted: ${{ inputs.self-hosted == true }}

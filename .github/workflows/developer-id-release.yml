@@ -10,6 +10,11 @@ name: Developer ID release
 # is missing. See Releases in README.md.
 on:
   workflow_dispatch:
+    inputs:
+      self-hosted:
+        description: Use the organization's own runners (unchecked uses GitHub's)
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -18,7 +23,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: [self-hosted, macOS, ARM64]
+    # GitHub's Mac unless the run ticks "Use the organization's own runners".
+    # Publishing a release has no checkbox, so it always uses GitHub's.
+    runs-on: ${{ inputs.self-hosted && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

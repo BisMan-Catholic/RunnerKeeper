@@ -6,7 +6,10 @@ name: RunnerKeeper
 settings:
   base:
     APP_BUNDLE_ID: com.bismanautomations.runnerkeeper
-    MARKETING_VERSION: "0.2.0"
+    # Shared by the app and its widget. It starts with the Team ID, as macOS wants for
+    # apps outside the App Store, so no provisioning profile is needed.
+    APP_GROUP_ID: $(DEVELOPMENT_TEAM).com.bismanautomations.runnerkeeper
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
     # macOS 26, not 27, so it runs on Intel Macs too (macOS 27 is Apple silicon only).
     # Release builds are universal (arm64 and x86_64).
@@ -56,6 +59,8 @@ targets:
     dependencies:
       - package: RunnerKeeperCore
       - package: Sparkle
+      # Embedded in Contents/PlugIns.
+      - target: RunnerKeeperWidget
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -65,6 +70,7 @@ targets:
         # Mac App Store.
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Config/RunnerKeeper.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/App-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: "Runner Keeper"
@@ -74,3 +80,28 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         PRODUCT_NAME: "Runner Keeper"
+
+  # The desktop widget: each runner's state and current job, from the status the app
+  # writes to the App Group after every check.
+  RunnerKeeperWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Widget
+    dependencies:
+      - package: RunnerKeeperCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Config/Widget.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/Widget-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: "Runner Keeper"
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 BisMan Catholic"
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks @executable_path/../../../../Frameworks"
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).widget
+        PRODUCT_NAME: RunnerKeeperWidget
+        SKIP_INSTALL: YES

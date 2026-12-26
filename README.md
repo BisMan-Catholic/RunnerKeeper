@@ -101,6 +101,15 @@ configured again). Each runner's menu shows its state, where it's registered,
 the last restart and any error, with its service log and diagnostics a click
 away.
 
+### Shows what's running on your desktop
+A desktop widget lists each runner with its state, and for a runner that's
+running a job, the job's name and how long it has been running. The job comes
+from the runner's own log, so it needs no GitHub token and works for runners
+on the Mac, in VMs and in OrbStack. The small size shows two runners, medium
+three and large seven, with the ones running a job first. To add it, Control-click
+the desktop, choose **Edit Widgets…** and search for Runner Keeper. Runner
+Keeper writes the widget's status after every check, so keep it running.
+
 ### Updates itself
 Runner Keeper checks GitHub once a day for a new version and offers to install
 it, using [Sparkle](https://sparkle-project.org). **Settings…** shows the

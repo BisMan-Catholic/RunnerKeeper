@@ -166,6 +166,44 @@ struct ServiceLogTests {
         """
         #expect(ServiceLogSummary.parse(log) == ServiceLogSummary(listening: true))
     }
+
+    @Test func runningJob() throws {
+        let log = """
+        2026-12-23 14:00:00Z: Listening for Jobs
+        2026-12-25 13:00:12Z: Running job: Build (macOS)
+        """
+        let summary = ServiceLogSummary.parse(log)
+        #expect(summary.listening)
+        let job = try #require(summary.currentJob)
+        #expect(job.name == "Build (macOS)")
+        #expect(job.started == Date(timeIntervalSince1970: 1_798_203_612))
+    }
+
+    @Test func finishedJob() {
+        let log = """
+        2026-12-23 14:00:00Z: Listening for Jobs
+        2026-12-25 13:00:12Z: Running job: Build (macOS)
+        2026-12-25 13:04:40Z: Job Build (macOS) completed with result: Succeeded
+        """
+        #expect(ServiceLogSummary.parse(log) == ServiceLogSummary(listening: true))
+    }
+
+    @Test func nextJobAfterAFinishedOne() {
+        let log = """
+        2026-12-25 13:00:12Z: Running job: Build
+        2026-12-25 13:04:40Z: Job Build completed with result: Failed
+        Running job: Test
+        """
+        #expect(ServiceLogSummary.parse(log).currentJob == RunningJob(name: "Test"))
+    }
+
+    @Test func jobEndsWhenTheListenerExits() {
+        let log = """
+        2026-12-25 13:00:12Z: Running job: Build
+        Runner listener exited with error code 2
+        """
+        #expect(ServiceLogSummary.parse(log).currentJob == nil)
+    }
 }
 
 struct MacSetupTests {

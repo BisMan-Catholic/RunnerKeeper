@@ -49,13 +49,16 @@ public struct ServiceLogSummary: Sendable, Equatable {
     public var registrationDeleted = false
     /// The last thing the listener said was that it's listening for jobs.
     public var listening = false
+    /// The job the runner said it started and hasn't said it finished.
+    public var currentJob: RunningJob?
 
     public init(lastListenerExitCode: Int? = nil, serviceGaveUp: Bool = false,
-                registrationDeleted: Bool = false, listening: Bool = false) {
+                registrationDeleted: Bool = false, listening: Bool = false, currentJob: RunningJob? = nil) {
         self.lastListenerExitCode = lastListenerExitCode
         self.serviceGaveUp = serviceGaveUp
         self.registrationDeleted = registrationDeleted
         self.listening = listening
+        self.currentJob = currentJob
     }
 
     /// Reads the end of the log. Later lines override earlier ones, so a runner that
@@ -66,18 +69,25 @@ public struct ServiceLogSummary: Sendable, Equatable {
             let line = raw.lowercased()
             if line.contains("listening for jobs") {
                 summary = ServiceLogSummary(listening: true)
+            } else if let job = RunningJob.parse(startLine: raw) {
+                summary.currentJob = job
+            } else if line.contains("completed with result:") {
+                summary.currentJob = nil
             } else if let code = exitCode(in: line) {
                 summary.listening = false
+                summary.currentJob = nil
                 summary.lastListenerExitCode = code
             } else if line.contains("stopping the runner after")
                         || line.contains("stop the service, no retry needed")
                         || line.contains("exiting service after") {
                 summary.listening = false
+                summary.currentJob = nil
                 summary.serviceGaveUp = true
             } else if line.contains("registration has been deleted")
                         || line.contains("runner registration was deleted")
                         || line.contains("registration was not found") {
                 summary.listening = false
+                summary.currentJob = nil
                 summary.registrationDeleted = true
             } else if line.contains("starting runner listener") {
                 // A new run: what happened before it no longer applies.
@@ -104,6 +114,61 @@ public struct ServiceLogSummary: Sendable, Equatable {
         case 5: "another copy of this runner was already connected"
         default: "an unexpected error (code \(code))"
         }
+    }
+}
+
+/// A job a runner is running, from its log's `2026-12-25 13:00:12Z: Running job: build` line.
+/// The log doesn't name the repository or workflow, only the job.
+public struct RunningJob: Sendable, Equatable, Codable {
+    public var name: String
+    /// When the runner said it started the job, or nil when the line had no time.
+    public var started: Date?
+
+    public init(name: String, started: Date? = nil) {
+        self.name = name
+        self.started = started
+    }
+
+    static func parse(startLine line: Substring) -> RunningJob? {
+        let marker = "running job: "
+        guard let range = line.range(of: marker, options: .caseInsensitive) else { return nil }
+        let name = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        return RunningJob(name: name, started: timestamp(in: line[..<range.lowerBound]))
+    }
+
+    /// The runner's own UTC time, such as `2026-12-25 13:00:12Z`, anywhere in the text.
+    static func timestamp(in text: Substring) -> Date? {
+        let characters = Array(text)
+        let pattern = Array("0000-00-00 00:00:00Z")
+        guard characters.count >= pattern.count else { return nil }
+        for start in 0...(characters.count - pattern.count) {
+            var matches = true
+            for (offset, expected) in pattern.enumerated() {
+                let character = characters[start + offset]
+                if expected == "0" ? !(character.isASCII && character.isNumber) : character != expected {
+                    matches = false
+                    break
+                }
+            }
+            guard matches else { continue }
+            let digits = String(characters[start..<(start + pattern.count)])
+            func number(_ from: Int, _ length: Int) -> Int {
+                let begin = digits.index(digits.startIndex, offsetBy: from)
+                return Int(digits[begin..<digits.index(begin, offsetBy: length)]) ?? 0
+            }
+            var components = DateComponents()
+            components.year = number(0, 4)
+            components.month = number(5, 2)
+            components.day = number(8, 2)
+            components.hour = number(11, 2)
+            components.minute = number(14, 2)
+            components.second = number(17, 2)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            return calendar.date(from: components)
+        }
+        return nil
     }
 }
 

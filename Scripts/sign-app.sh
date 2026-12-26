@@ -1,6 +1,8 @@
 #!/bin/bash
-# Signs Sparkle's bundled helpers and then the app, so the result can be notarized.
-# Xcode's build step signs the Sparkle framework but leaves the helpers inside it as shipped.
+# Signs Sparkle's bundled helpers, the widget and then the app, so the result can be
+# notarized. Xcode's build step signs the Sparkle framework but leaves the helpers inside
+# it as shipped. The widget keeps the entitlements Xcode signed it with (its sandbox and
+# App Group).
 #
 # Usage: Scripts/sign-app.sh "path/to/Runner Keeper.app" IDENTITY  (a name or SHA-1 hash)
 set -euo pipefail
@@ -23,6 +25,9 @@ sign --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
 sign "$sparkle/Autoupdate"
 sign "$sparkle/Updater.app"
 sign "$app/Contents/Frameworks/Sparkle.framework"
+for appex in "$app"/Contents/PlugIns/*.appex; do
+  [ -d "$appex" ] && sign --preserve-metadata=entitlements "$appex"
+done
 sign --preserve-metadata=entitlements "$app"
 
 codesign --verify --deep --strict "$app"

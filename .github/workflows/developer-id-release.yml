@@ -172,24 +172,43 @@ jobs:
           APP="$RUNNER_TEMP/build/Build/Products/Release/Runner Keeper.app"
           # Xcode signs the Sparkle framework but not the helpers inside it.
           Scripts/sign-app.sh "$APP" "$SIGN_IDENTITY"
-          # Notarization rejects a debugging entitlement and an app without the
-          # hardened runtime, so check both before uploading.
-          ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || true)"
-          if grep -q "get-task-allow" <<<"$ENTITLEMENTS"; then
-            echo "::error::The app is signed with com.apple.security.get-task-allow, which notarization rejects."
+          # Notarization rejects a debugging entitlement and code without the hardened
+          # runtime, so check the app and its widget before uploading. Runner Keeper also
+          # runs on Intel Macs, so both must hold both architectures.
+          WIDGET="$APP/Contents/PlugIns/RunnerKeeperWidget.appex"
+          if [ ! -d "$WIDGET" ]; then
+            echo "::error::The app doesn't contain its widget."
             exit 1
           fi
-          SIGNATURE="$(codesign -d --verbose=2 "$APP" 2>&1)"
-          if ! grep -q "flags=.*runtime" <<<"$SIGNATURE"; then
-            echo "::error::The app isn't signed with the hardened runtime, which notarization needs."
-            exit 1
-          fi
-          # Runner Keeper also runs on Intel Macs, so the app must hold both architectures.
-          ARCHS_FOUND="$(lipo -archs "$APP/Contents/MacOS/Runner Keeper")"
-          echo "Architectures: $ARCHS_FOUND"
-          for arch in arm64 x86_64; do
-            if [[ " $ARCHS_FOUND " != *" $arch "* ]]; then
-              echo "::error::The app is missing $arch"
+          check_bundle() {
+            local bundle="$1" executable="$2" name="$3"
+            local entitlements signature archs
+            entitlements="$(codesign -d --entitlements - --xml "$bundle" 2>/dev/null || true)"
+            if grep -q "get-task-allow" <<<"$entitlements"; then
+              echo "::error::The $name is signed with com.apple.security.get-task-allow, which notarization rejects."
+              exit 1
+            fi
+            signature="$(codesign -d --verbose=2 "$bundle" 2>&1)"
+            if ! grep -q "flags=.*runtime" <<<"$signature"; then
+              echo "::error::The $name isn't signed with the hardened runtime, which notarization needs."
+              exit 1
+            fi
+            archs="$(lipo -archs "$executable")"
+            echo "$name architectures: $archs"
+            for arch in arm64 x86_64; do
+              if [[ " $archs " != *" $arch "* ]]; then
+                echo "::error::The $name is missing $arch"
+                exit 1
+              fi
+            done
+          }
+          check_bundle "$APP" "$APP/Contents/MacOS/Runner Keeper" "app"
+          check_bundle "$WIDGET" "$WIDGET/Contents/MacOS/RunnerKeeperWidget" "widget"
+          # The widget can only read the app's status through their shared App Group.
+          WIDGET_ENTITLEMENTS="$(codesign -d --entitlements - --xml "$WIDGET" 2>/dev/null || true)"
+          for key in com.apple.security.app-sandbox com.apple.security.application-groups; do
+            if ! grep -q "$key" <<<"$WIDGET_ENTITLEMENTS"; then
+              echo "::error::The widget isn't signed with $key."
               exit 1
             fi
           done

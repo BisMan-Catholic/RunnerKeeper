@@ -15,6 +15,8 @@ struct RunnerItem: Identifiable, Equatable {
     var lastError: String?
     /// The OrbStack machine or macOS VM, for a runner Runner Keeper installed in one.
     var guest: Guest? = nil
+    /// The job it's running, when it's running one and its log named it.
+    var job: RunningJob? = nil
 
     var name: String {
         registration?.name ?? guest?.machine ?? service?.label ?? URL(fileURLWithPath: root).lastPathComponent
@@ -229,6 +231,7 @@ final class RunnerMonitor {
         for item in items { announceChange(from: previous[item.id], to: item) }
         runners = items
         watchdogs = watchdogs.filter { key, _ in items.contains { $0.id == key } }
+        WidgetStatus.publish(items, checked: now)
     }
 
     private func checkService(_ service: RunnerService, processes: [String],
@@ -273,7 +276,8 @@ final class RunnerMonitor {
 
         var item = RunnerItem(id: service.label, root: root, service: service, registration: registration,
                               health: decision.health, lastRestart: watchdog.lastRestart,
-                              lastError: runners.first(where: { $0.id == service.label })?.lastError)
+                              lastError: runners.first(where: { $0.id == service.label })?.lastError,
+                              job: decision.health == .busy ? log.currentJob : nil)
 
         if let action = decision.action {
             let result = await Launchd.perform(action, on: service)
@@ -383,6 +387,7 @@ final class RunnerMonitor {
             decision.health = .offline("Its \(guest.kind) is stopped")
         }
         item.health = decision.health
+        if decision.health == .busy { item.job = probe?.log.currentJob }
 
         if let action = decision.action {
             let result = await performGuest(action, on: check)

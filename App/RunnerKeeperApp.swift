@@ -154,6 +154,13 @@ private struct RunnerSubmenu: View {
 
     var body: some View {
         Menu {
+            if let job = runner.job {
+                if let started = job.started {
+                    Text("Running \(job.name) since \(started.formatted(date: .omitted, time: .shortened))")
+                } else {
+                    Text("Running \(job.name)")
+                }
+            }
             if let detail = runner.health.detail {
                 Text(detail)
             }

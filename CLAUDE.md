@@ -15,13 +15,19 @@ Built with XcodeGen. Read this before changing anything.
   runner's files; `GitHub.swift` has the API client and the keychain token;
   `RunnerInstaller` and `InstallRunnerView` install and remove runners, on the
   Mac, in OrbStack or in a Tart VM; `OrbStackControl.swift` runs `orbctl` and
-  `TartControl.swift` runs `tart` and each VM's LaunchAgent.
+  `TartControl.swift` runs `tart` and each VM's LaunchAgent; `WidgetStatus`
+  writes each check's results for the widget.
+- `Widget/`: the desktop widget (`RunnerKeeperWidget` app extension). It's
+  sandboxed, so it can't look at runners itself: it reads the
+  `WidgetSnapshot` the app writes to their shared App Group container.
 - `Packages/RunnerKeeperCore/`: everything that needs no AppKit (service
   plists, `.runner`, `launchctl print`, the service log, `pmset`, GitHub's
-  runner list, and `RunnerWatchdog`, the restart rules). Its tests run on
+  runner list, `RunnerWatchdog`, the restart rules, and `WidgetSnapshot`,
+  what the widget shows). Its tests run on
   Linux and macOS through `build.yml`'s `swift-packages`.
 - `Resources/`: the asset catalog and `PrivacyInfo.xcprivacy`.
-- `Config/`: `Base.xcconfig` and `Local.xcconfig.example`.
+- `Config/`: `Base.xcconfig`, `Local.xcconfig.example`, the Info.plists and
+  the entitlements of the app and the widget.
 - `Design/make-icon.py` draws the icon into the asset catalog and
   `Design/AppIcon.png`.
 - `README.md` is user documentation; `CHANGELOG.md` the release history;
@@ -29,7 +35,12 @@ Built with XcodeGen. Read this before changing anything.
 
 ## Identifiers
 
-Bundle ID `com.bismanautomations.runnerkeeper`. The keychain item for the
+Bundle ID `com.bismanautomations.runnerkeeper`; the widget's is
+`com.bismanautomations.runnerkeeper.widget`. Their App Group is
+`$(DEVELOPMENT_TEAM).com.bismanautomations.runnerkeeper` (`APP_GROUP_ID`):
+macOS apps outside the App Store use Team ID prefixed groups, which need no
+provisioning profile. Both Info.plists carry it as `RunnerKeeperAppGroup`,
+which `WidgetSnapshot.fileURL()` reads. The keychain item for the
 GitHub token uses the service `com.bismanautomations.runnerkeeper.github`.
 The Team ID goes in the git-ignored `Config/Local.xcconfig`
 (`DEVELOPMENT_TEAM = ...`), never in `project.yml`; CI passes it from the
